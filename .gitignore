@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Audio/Video files (ignore everywhere except samples/ folder)
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.ogg
+*.wma
+*.aac
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Allow sample files in samples/ directory
+!samples/*.mp3
+!samples/*.wav
+!samples/*.m4a
+!samples/*.flac
+!samples/*.ogg
+!samples/*.wma
+!samples/*.aac
+!samples/*.mp4
+!samples/*.avi
+!samples/*.mov
+!samples/*.mkv
+
+# Subtitle output files (can be regenerated)
+*.srt
+*.txt
+!requirements.txt
+!README.md
+!QUICKSTART.md
+# Allow sample files in samples/ directory
+!samples/*.srt
+!samples/*.txt
+!samples/README.md
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Whisper model cache
+~/.cache/whisper/

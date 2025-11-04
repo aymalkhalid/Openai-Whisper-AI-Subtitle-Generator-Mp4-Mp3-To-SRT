@@ -1,0 +1,18 @@
+# AI Subtitle Generator Requirements
+
+# OpenAI Whisper for speech recognition
+openai-whisper
+
+# Drag-and-drop support for GUI (optional but recommended)
+tkinterdnd2
+
+# Audio processing (installed as dependency of whisper)
+# ffmpeg-python is needed for audio file handling
+
+# Additional dependencies (usually auto-installed with whisper):
+# - torch (PyTorch)
+# - torchaudio
+# - numpy
+# - tiktoken
+# - more-itertools
+# - tkinter (built-in with Python)

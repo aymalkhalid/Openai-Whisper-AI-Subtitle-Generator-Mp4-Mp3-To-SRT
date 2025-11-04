@@ -1,0 +1,37 @@
+# Sample Audio/Video Files
+
+This directory contains sample audio and video files for testing the AI Subtitle Generator.
+
+## Supported Sample File Types
+
+- **Audio:** `.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`
+- **Video:** `.mp4`, `.avi`, `.mov`, `.mkv`
+
+## Usage
+
+Place your sample files here and test the application:
+
+```powershell
+# Test with sample audio
+python main.py samples/your_sample.wav
+
+# Test with sample video
+python main.py samples/your_sample.mp4
+```
+
+## Example Sample Files
+
+You can add:
+- Short audio clips for quick testing
+- Sample video files for MP4 conversion testing
+- Example output subtitle files (`.srt`, `.txt`) to show expected results
+
+## Getting Sample Files
+
+- **Free audio samples:** https://commons.wikimedia.org/wiki/Category:Audio_files_of_speeches
+- **Record your own:** Use Windows Voice Recorder or any audio recording app
+- **Convert video:** Use online tools or FFmpeg to extract audio from videos
+
+## Note
+
+Files in this directory **will be tracked by Git**, unlike media files elsewhere in the project.
