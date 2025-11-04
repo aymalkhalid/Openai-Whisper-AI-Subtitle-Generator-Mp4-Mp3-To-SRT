@@ -248,6 +248,22 @@ pyinstaller AI-Subtitle-Generator.spec --clean
 - Troubleshooting tips
 - Build script usage
 
+### 📦 Distributing the Executable
+
+**Want to share your `.exe` with others?**
+
+👉 **See [docs/GITHUB_RELEASES_GUIDE.md](docs/GITHUB_RELEASES_GUIDE.md)** for:
+- How to create GitHub Releases
+- Uploading the `.exe` file
+- Writing release notes
+- Version management
+
+**Quick steps:**
+1. Build the `.exe`: `pyinstaller AI-Subtitle-Generator.spec --clean`
+2. Create a GitHub Release
+3. Upload `dist/AI-Subtitle-Generator.exe` as an asset
+4. Users can download from the Releases page
+
 ## Contributing
 
 Feel free to open issues or submit pull requests for improvements!
