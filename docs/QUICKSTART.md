@@ -59,6 +59,24 @@ python main.py audio.mp3 -m tiny
 python main.py audio.mp3 -m small
 ```
 
+### Language Selection
+```powershell
+# Auto-detect language
+python main.py audio.mp3 --language auto
+
+# Urdu audio
+python main.py audio.mp3 --language ur
+```
+
+### Subtitle Style
+```powershell
+# 1-2 words per subtitle segment
+python main.py audio.mp3 --style karaoke
+
+# 3-5 words per subtitle segment
+python main.py audio.mp3 --style standard
+```
+
 ### Best Quality (Slower)
 ```powershell
 python main.py audio.mp3 -m medium
@@ -108,25 +126,39 @@ python main.py audio.mp3 -f both
 ## Output Format Details
 
 ### SRT Format (.srt)
-Standard subtitle format with 3-5 words per segment:
+Standard subtitle format with 1-2 words per segment and no punctuation in caption text:
 ```
 1
-00:00:00,000 --> 00:00:04,160
-Watch the eyes. This is
+00:00:00,000 --> 00:00:01,000
+Watch the
 
 2
-00:00:04,160 --> 00:00:07,760
-not a sign of tiredness.
+00:00:01,000 --> 00:00:02,000
+eyes
+
+3
+00:00:02,000 --> 00:00:03,000
+This is
+
+4
+00:00:03,000 --> 00:00:04,160
+not
 ```
 
 ### TXT Format (.txt)
 Plain text with timestamps:
 ```
-[00:00:00,000 --> 00:00:04,160]
-Watch the eyes. This is
+[00:00:00,000 --> 00:00:01,000]
+Watch the
 
-[00:00:04,160 --> 00:00:07,760]
-not a sign of tiredness.
+[00:00:01,000 --> 00:00:02,000]
+eyes.
+
+[00:00:02,000 --> 00:00:03,000]
+This is
+
+[00:00:03,000 --> 00:00:04,160]
+not
 ```
 
 ### Full Transcription (_full.txt)

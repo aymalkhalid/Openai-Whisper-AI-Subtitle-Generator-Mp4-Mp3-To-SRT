@@ -22,7 +22,7 @@ The desktop application window will open automatically!
 ### Method 1: Drag and Drop (Easiest!)
 1. **Open the app** by running `python app.py`
 2. **Drag your audio file** (MP3, WAV, etc.) into the gray drop zone
-3. **Select your preferences** (model size and output formats)
+3. **Select your preferences** (model size, language, subtitle style, and output formats)
 4. **Click "Generate Subtitles"**
 5. Wait for processing to complete
 6. **Done!** Your subtitle files will be saved in the same folder as your audio file
@@ -31,7 +31,7 @@ The desktop application window will open automatically!
 1. **Open the app** by running `python app.py`
 2. **Click "Browse Files"** button
 3. **Select your audio file** from the file browser
-4. **Configure settings** (model size and formats)
+4. **Configure settings** (model size, language, subtitle style, and formats)
 5. **Click "Generate Subtitles"**
 6. Wait for the magic to happen!
 
@@ -44,6 +44,8 @@ The desktop application window will open automatically!
 - **Browse Button** - Traditional file selection dialog
 - **Progress Bar** - Real-time processing status
 - **Model Selection** - Choose AI model size (tiny to large)
+- **Language Selection** - Auto-detect speech or choose a specific language
+- **Subtitle Style** - Choose karaoke, short, standard, or reading segments
 - **Format Options** - Select SRT and/or TXT output
 
 ### 🎯 Supported Audio Formats
@@ -106,6 +108,19 @@ When you process `audio.mp3`, you'll get:
 
 **Tip:** Keep both formats checked to get the most flexibility!
 
+### Language Selection
+
+Use **Auto Detect** when you are unsure of the spoken language, or choose a specific language such as English, Urdu, Hindi, Arabic, Spanish, or French.
+
+### Subtitle Style
+
+| Style | Words per Segment | Best For |
+|-------|-------------------|----------|
+| **Karaoke** | 1-2 | Short-form and punchy captions |
+| **Short** | 2-3 | Fast social videos |
+| **Standard** | 3-5 | General subtitles |
+| **Reading** | 5-8 | Slower reading transcripts |
+
 ---
 
 ## 📊 Step-by-Step Example
@@ -123,6 +138,8 @@ python app.py
 
 ### Step 3: Configure
 - **Model**: Select `small` (good balance)
+- **Language**: Use `Auto Detect` or choose the spoken language
+- **Subtitle Style**: Use `Karaoke` for 1-2 word captions
 - **Formats**: Keep both ✅ SRT and ✅ TXT checked
 
 ### Step 4: Generate
@@ -143,7 +160,7 @@ All files saved in the same folder as `interview.mp3`!
 
 ### For Best Results:
 1. **Clear Audio** - Less background noise = better transcription
-2. **English Speech** - This version is optimized for English
+2. **Language Setting** - Choose the spoken language or use auto-detect
 3. **Good Quality** - Higher quality audio = better accuracy
 4. **Model Size** - Use larger models for difficult audio
 

@@ -20,7 +20,7 @@ python app.py
 **Method A: Drag & Drop** ⭐ Easiest!
 1. The app window opens automatically
 2. Drag your audio file (MP3, WAV, etc.) into the gray drop zone
-3. Select model size (start with "tiny" for testing)
+3. Select model size, language, and subtitle style
 4. Keep both SRT and TXT checkboxes checked ✅
 5. Click "🚀 Generate Subtitles" button
 6. Wait for success message!
@@ -56,6 +56,12 @@ python main.py audio.mp3 -f srt
 
 # Custom output location
 python main.py audio.mp3 -o output/my_subtitles
+
+# Urdu audio with 1-2 word karaoke captions
+python main.py audio.mp3 --language ur --style karaoke
+
+# Standard 3-5 word subtitles
+python main.py audio.mp3 --style standard
 ```
 
 ---
@@ -98,6 +104,13 @@ python main.py audio.mp3 -o output/my_subtitles
 - 🧪 **Testing**: Use `tiny`
 - 📝 **Normal use**: Use `base` or `small`
 - 🎯 **Important work**: Use `medium` or `large`
+
+## 🌐 Language and Subtitle Style
+
+- **Language**: Use `Auto Detect` in the desktop app or `--language auto` in CLI.
+- **Manual language**: Use codes such as `en`, `ur`, `hi`, `ar`, `es`, or `fr`.
+- **Karaoke style**: `--style karaoke` creates 1-2 word captions.
+- **Standard style**: `--style standard` creates 3-5 word captions.
 
 ---
 
@@ -210,7 +223,7 @@ ffmpeg -version
 2. 🗣️ **Good Speech** - Clear pronunciation helps
 3. 📊 **Quality Recording** - Higher quality = better transcription
 4. 🎯 **Right Model** - Balance speed vs accuracy for your needs
-5. 📝 **English Only** - This version optimized for English
+5. 📝 **Language Setting** - Choose the spoken language or use auto-detect
 
 ### Workflow Tips:
 1. **First Time**: Test with `tiny` model on short audio

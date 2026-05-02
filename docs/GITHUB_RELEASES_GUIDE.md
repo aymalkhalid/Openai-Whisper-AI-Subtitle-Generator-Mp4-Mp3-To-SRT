@@ -89,8 +89,9 @@ pyinstaller AI-Subtitle-Generator.spec --clean
    - Desktop GUI with drag-and-drop support
    - Command-line interface
    - MP4 video support (automatic audio extraction)
+   - Language auto-detect and manual language selection
    - Multiple output formats (SRT, TXT)
-   - Optimized 3-5 word subtitle segments
+   - Subtitle style presets, including 1-2 word karaoke captions
    - Works completely offline - no API keys required
 
    ## 📦 Installation

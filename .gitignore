@@ -10,6 +10,8 @@ ENV/
 build/
 develop-eggs/
 dist/
+dist_*/
+pyinstaller_work*/
 downloads/
 eggs/
 .eggs/

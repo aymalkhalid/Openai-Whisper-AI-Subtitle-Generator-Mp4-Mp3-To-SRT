@@ -11,7 +11,7 @@ python app.py
 A beautiful window with:
 - 📁 **Drag & Drop Zone** - Drop your audio files here
 - 📂 **Browse Button** - Click to select files manually
-- ⚙️ **Settings Panel** - Choose model size and output formats
+- ⚙️ **Settings Panel** - Choose model size, language, subtitle style, and output formats
 - 🚀 **Generate Button** - Start the conversion
 - 📊 **Progress Bar** - See real-time status
 
@@ -23,6 +23,8 @@ A beautiful window with:
 
 ### 2️⃣ Choose Settings (Optional)
 - **Model**: `tiny` (fast) or `small` (accurate)
+- **Language**: `Auto Detect` or choose the spoken language
+- **Style**: `Karaoke` for 1-2 word captions
 - **Formats**: Keep both SRT and TXT checked ✅
 
 ### 3️⃣ Generate!
