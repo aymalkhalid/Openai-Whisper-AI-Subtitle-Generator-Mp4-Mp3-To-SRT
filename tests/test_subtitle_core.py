@@ -227,8 +227,8 @@ class SubtitleCoreTests(unittest.TestCase):
             ffmpeg_path.touch()
             with mock.patch.dict(os.environ, {"PATH": ""}, clear=False):
                 configured = core.configure_ffmpeg_environment(str(ffmpeg_path))
-                self.assertEqual(configured, str(ffmpeg_path.resolve()))
-                self.assertEqual(os.environ["PATH"], str(ffmpeg_path.parent.resolve()))
+                self.assertTrue(Path(configured).samefile(ffmpeg_path))
+                self.assertEqual(Path(os.environ["PATH"]).resolve(), ffmpeg_path.parent.resolve())
 
     def test_transcribe_file_uses_word_timestamps_without_importing_whisper(self):
         fake_model = mock.Mock()

@@ -19,8 +19,8 @@ class CaptionRegressionTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PATH": original}):
                 core.configure_ffmpeg_environment(str(chosen))
                 self.assertEqual(
-                    os.environ["PATH"].split(os.pathsep),
-                    [str(chosen.parent.resolve()), competing],
+                    [Path(entry).resolve() for entry in os.environ["PATH"].split(os.pathsep)],
+                    [chosen.parent.resolve(), Path(competing).resolve()],
                 )
                 first_result = os.environ["PATH"]
                 core.configure_ffmpeg_environment(str(chosen))

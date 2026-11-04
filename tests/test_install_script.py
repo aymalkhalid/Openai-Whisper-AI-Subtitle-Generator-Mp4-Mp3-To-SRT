@@ -39,17 +39,22 @@ class InstallScriptTests(unittest.TestCase):
                     cwd=outside, env=environment, capture_output=True, text=True, timeout=60,
                 )
 
+            def reported_python(output):
+                prefix = "Using Python: "
+                return Path(next(line[len(prefix):] for line in output.splitlines()
+                                 if line.startswith(prefix)))
+
             result = run_installer()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             selected = project / "venv" / "Scripts" / "python.exe"
             self.assertTrue(selected.is_file())
-            self.assertIn(f"Using Python: {selected}", result.stdout)
+            self.assertTrue(reported_python(result.stdout).samefile(selected))
 
             # Once created, the selected environment must work without PATH Python.
             environment["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
             result = run_installer()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(f"Using Python: {selected}", result.stdout)
+            self.assertTrue(reported_python(result.stdout).samefile(selected))
 
 
 if __name__ == "__main__":
