@@ -1,59 +1,52 @@
-# Build Script for AI Subtitle Generator EXE
-# This script builds a standalone executable from app.py
+# Build a release executable from the single PyInstaller spec.
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "AI Subtitle Generator - EXE Builder" -ForegroundColor Cyan
+Write-Host "AI Subtitle Generator - Release Builder" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host ""
 
-# Check if PyInstaller is installed
-Write-Host "Checking PyInstaller installation..." -ForegroundColor Yellow
-python -c "import PyInstaller" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "ERROR: PyInstaller not found. Installing..." -ForegroundColor Red
-    pip install pyinstaller
-}
-
-Write-Host "✓ PyInstaller found" -ForegroundColor Green
-Write-Host ""
-
-# Build the EXE
-Write-Host "Building executable file..." -ForegroundColor Yellow
-Write-Host "This may take several minutes..." -ForegroundColor Yellow
-Write-Host ""
-
-pyinstaller --name="AI-Subtitle-Generator" `
-    --onefile `
-    --windowed `
-    --icon=NONE `
-    --add-data="README.md;." `
-    --hidden-import=whisper `
-    --hidden-import=tkinterdnd2 `
-    --hidden-import=torch `
-    --hidden-import=torchaudio `
-    --hidden-import=numpy `
-    --hidden-import=tiktoken `
-    --collect-all=whisper `
-    --collect-all=torch `
-    --collect-all=tkinterdnd2 `
-    app.py
-
-if ($LASTEXITCODE -eq 0) {
-    Write-Host ""
-    Write-Host "========================================" -ForegroundColor Green
-    Write-Host "✓ BUILD SUCCESSFUL!" -ForegroundColor Green
-    Write-Host "========================================" -ForegroundColor Green
-    Write-Host ""
-    Write-Host "Your executable is located at:" -ForegroundColor Cyan
-    Write-Host "  dist\AI-Subtitle-Generator.exe" -ForegroundColor White
-    Write-Host ""
-    Write-Host "File size may be large (~500MB-1GB) due to AI model dependencies." -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "To run: Double-click the EXE file!" -ForegroundColor Green
+$venvPython = Join-Path $PSScriptRoot "venv\Scripts\python.exe"
+if (Test-Path $venvPython) {
+    $pythonExecutable = $venvPython
 } else {
-    Write-Host ""
-    Write-Host "========================================" -ForegroundColor Red
-    Write-Host "✗ BUILD FAILED!" -ForegroundColor Red
-    Write-Host "========================================" -ForegroundColor Red
-    Write-Host "Check the error messages above." -ForegroundColor Yellow
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $pythonCommand) {
+        Write-Host "ERROR: Python was not found." -ForegroundColor Red
+        exit 1
+    }
+    $pythonExecutable = $pythonCommand.Source
 }
+
+Write-Host "Using Python: $pythonExecutable" -ForegroundColor Yellow
+& $pythonExecutable -c "import PyInstaller" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ERROR: PyInstaller is not installed." -ForegroundColor Red
+    Write-Host "Run: $pythonExecutable -m pip install -r requirements-dev.txt" -ForegroundColor Yellow
+    exit 1
+}
+
+$ffmpegPath = Join-Path $PSScriptRoot "vendor\ffmpeg\bin\ffmpeg.exe"
+if (-not (Test-Path $ffmpegPath -PathType Leaf)) {
+    Write-Host "ERROR: Release FFmpeg is missing: $ffmpegPath" -ForegroundColor Red
+    Write-Host "See vendor\ffmpeg\README.md before building." -ForegroundColor Yellow
+    exit 1
+}
+
+Write-Host "Bundling FFmpeg: $ffmpegPath" -ForegroundColor Green
+Push-Location $PSScriptRoot
+try {
+    & $pythonExecutable -m PyInstaller "AI-Subtitle-Generator.spec" --clean
+    $buildExitCode = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+
+if ($buildExitCode -ne 0) {
+    Write-Host "BUILD FAILED" -ForegroundColor Red
+    exit $buildExitCode
+}
+
+Write-Host "BUILD SUCCESSFUL" -ForegroundColor Green
+Write-Host "Output: $PSScriptRoot\dist\AI-Subtitle-Generator.exe" -ForegroundColor Cyan

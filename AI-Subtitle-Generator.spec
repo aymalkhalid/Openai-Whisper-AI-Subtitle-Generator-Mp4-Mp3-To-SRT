@@ -1,9 +1,22 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
-datas = []
+datas = [
+    ('README.md', '.'),
+    ('LICENSE', '.'),
+    ('vendor/ffmpeg/LICENSE', 'vendor/ffmpeg'),
+    ('vendor/ffmpeg/README.md', 'vendor/ffmpeg'),
+]
 binaries = []
-hiddenimports = ['whisper', 'tkinterdnd2']
+hiddenimports = ['whisper', 'tkinterdnd2', 'torch', 'numpy', 'tiktoken']
+ffmpeg_path = Path('vendor/ffmpeg/bin/ffmpeg.exe')
+if not ffmpeg_path.is_file():
+    raise FileNotFoundError(
+        'Release builds require vendor/ffmpeg/bin/ffmpeg.exe. '
+        'See vendor/ffmpeg/README.md.'
+    )
+binaries.append((str(ffmpeg_path), 'vendor/ffmpeg/bin'))
 tmp_ret = collect_all('whisper')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('torch')
@@ -21,43 +34,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[
-        # Exclude unnecessary PyTorch distributed modules (reduces warnings)
-        'torch.distributed._shard',
-        'torch.distributed._sharded_tensor',
-        'torch.distributed._sharding_spec',
-        'torch.distributed.checkpoint',
-        'torch.distributed.pipelining',
-        'torch.distributed.rpc',
-        'torch.distributed.elastic',
-        'torch.distributed.fsdp',
-        'torch.distributed.tensor',
-        'torch.testing',
-        'torch.onnx',
-        'torch.quantization',
-        'torch.jit',
-        'torch.profiler',
-        'torch.utils.benchmark',
-        'torch.utils.tensorboard',
-        'torch.utils.model_zoo',
-        'torch.utils.model_dump',
-        'torch.utils.viz',
-        'torch.utils.bottleneck',
-        'torch.utils.bundled_inputs',
-        'torch.utils.mobile_optimizer',
-        'torch.export',
-        'torch.fx',
-        'torch.ao',
-        'torch.backends._coreml',
-        'torch.backends._nnapi',
-        'torch.backends.xeon',
-        'torch.contrib',
-        'torch.cuda.comm',
-        'torch.xpu',
-        'torch.distributed',
-        'tensorboard',
-        'tensorflow',
-    ],
+    excludes=[],
     noarchive=False,
     optimize=0,
 )
@@ -82,4 +59,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon='NONE',
 )

@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -24,6 +25,10 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+
+# Optional bundled FFmpeg binary for local/release packaging
+vendor/ffmpeg/bin/*
+!vendor/ffmpeg/bin/.gitkeep
 
 # Audio/Video files (ignore everywhere except samples/ folder)
 *.mp3
@@ -53,8 +58,10 @@ wheels/
 
 # Subtitle output files (can be regenerated)
 *.srt
-*.txt
+*_subtitle.txt
+*_subtitle_full.txt
 !requirements.txt
+!requirements-dev.txt
 !README.md
 !QUICKSTART.md
 # Allow sample files in samples/ directory
@@ -75,3 +82,7 @@ Thumbs.db
 
 # Whisper model cache
 ~/.cache/whisper/
+
+# Local generated media, benchmarks, and unrelated project deliverables
+output/
+deliverables/

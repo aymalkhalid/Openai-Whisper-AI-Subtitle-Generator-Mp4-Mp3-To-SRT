@@ -1,88 +1,23 @@
-# 🎯 Quick Start - Desktop App
+# Desktop-app quick start
 
-## Launch the Desktop Application
-
-```powershell
-python app.py
-```
-
-## What You'll See
-
-A beautiful window with:
-- 📁 **Drag & Drop Zone** - Drop your audio files here
-- 📂 **Browse Button** - Click to select files manually
-- ⚙️ **Settings Panel** - Choose model size, language, subtitle style, and output formats
-- 🚀 **Generate Button** - Start the conversion
-- 📊 **Progress Bar** - See real-time status
-
-## 3 Simple Steps
-
-### 1️⃣ Add Your Audio File
-- **Drag** your MP3/WAV file into the gray zone
-- OR **click** "Browse Files" button
-
-### 2️⃣ Choose Settings (Optional)
-- **Model**: `tiny` (fast) or `small` (accurate)
-- **Language**: `Auto Detect` or choose the spoken language
-- **Style**: `Karaoke` for 1-2 word captions
-- **Formats**: Keep both SRT and TXT checked ✅
-
-### 3️⃣ Generate!
-- Click **"Generate Subtitles"**
-- Wait for completion message
-- Find your files in the same folder!
-
-## Example
+Complete the [Windows setup](../README.md#windows-setup-latest-source), then run
+this command from the project folder or double-click `run_app.bat`:
 
 ```powershell
-# Start the app
-python app.py
-
-# Then in the app:
-# 1. Drag test.wav into the window
-# 2. Select "tiny" model
-# 3. Click "Generate Subtitles"
-# 4. Done! Check test.srt and test.txt
+.\venv\Scripts\python.exe app.py
 ```
 
-## First Time Use
+1. Drag in or browse to a supported audio or MP4 file.
+2. Choose a model, language, caption style, and output formats.
+3. Optional: open **Terminology → Configure…** to enter vocabulary hints and correction rules.
+4. Click **Generate Subtitles**.
+5. Allow a model download if its checkpoint is missing; cached checkpoints are reused.
+6. Approve overwrite only when existing outputs should be replaced.
 
-⚠️ **First run will download the AI model** (one-time delay)
-- `tiny` model: ~75 MB download
-- `base` model: ~150 MB download
-- `small` model: ~500 MB download
+FFmpeg must be installed in `PATH` or available at `vendor\ffmpeg\bin\ffmpeg.exe`. Whisper uses it for audio and video decoding.
 
-After that, it's much faster!
+For `audio.mp3`, outputs use `audio_subtitle.srt`, `audio_subtitle.txt`, and `audio_subtitle_full.txt`.
 
-## Output Files
+If drag-and-drop is unavailable, use **Browse Files**. The app remains responsive while transcription runs, but closing it during processing can interrupt the job.
 
-For `audio.mp3`, you'll get:
-- ✅ `audio.srt` - Subtitle file
-- ✅ `audio.txt` - Text with timestamps  
-- ✅ `audio_full.txt` - Plain transcription
-
----
-
-## Two Ways to Use This Tool
-
-### 🖥️ Desktop App (Recommended for most users)
-```powershell
-python app.py
-```
-- Beautiful graphical interface
-- Drag-and-drop files
-- Easy to use
-
-### ⌨️ Command Line (For advanced users)
-```powershell
-python main.py audio.mp3 -m tiny
-```
-- Quick automation
-- Batch processing
-- Scriptable
-
-**Both produce identical results!**
-
----
-
-That's it! You're ready to generate subtitles! 🎉
+Terminology values are retained only for the current app session. See [`TERMINOLOGY.md`](TERMINOLOGY.md).

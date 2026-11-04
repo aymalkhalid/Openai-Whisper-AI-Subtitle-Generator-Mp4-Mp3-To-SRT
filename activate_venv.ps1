@@ -19,7 +19,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "Next steps:" -ForegroundColor Cyan
     Write-Host "  1. Install packages: pip install -r requirements.txt" -ForegroundColor White
     Write-Host "  2. Run the app:      python app.py" -ForegroundColor White
-    Write-Host "  3. Build EXE:        pyinstaller app.py" -ForegroundColor White
+    Write-Host "  3. Build EXE:        .\build_exe.ps1" -ForegroundColor White
     Write-Host ""
     Write-Host "To deactivate, type: deactivate" -ForegroundColor Yellow
     Write-Host ""

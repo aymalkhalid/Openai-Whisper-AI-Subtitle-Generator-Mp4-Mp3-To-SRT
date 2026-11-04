@@ -1,6 +1,8 @@
 # 📁 Sample Files Directory
 
-This directory contains sample audio and video files for testing the **AI Subtitle Generator**.
+This directory includes the existing `test.wav` audio sample. You can also add your
+own short recordings to test the **AI Subtitle Generator**. Other filenames below
+are illustrative and must be created before running their example commands.
 
 ## 🎯 Purpose
 
@@ -23,29 +25,32 @@ Sample files in this directory are **tracked by Git** and can be used to:
 
 ### Video Formats
 - `.mp4` - MPEG-4 Video (audio will be extracted)
-- `.avi` - Audio Video Interleave
-- `.mov` - QuickTime Movie
-- `.mkv` - Matroska Video
+
+AVI, MOV, and MKV are not accepted by the current input validator.
 
 ## 🚀 Usage Examples
+
+Create the example files before running these commands. For English technical
+tutorials, use `--language en --keep-srt-punctuation` to retain code punctuation.
+First use of the selected model may download its checkpoint.
 
 ### Test with Sample Audio
 ```powershell
 # Using command line
-python main.py samples/sample_audio.wav
+.\venv\Scripts\python.exe main.py samples/sample_audio.wav
 
 # Using desktop app
-python app.py
+.\venv\Scripts\python.exe app.py
 # Then drag samples/sample_audio.wav into the app
 ```
 
 ### Test with Sample Video
 ```powershell
 # Using command line
-python main.py samples/sample_video.mp4
+.\venv\Scripts\python.exe main.py samples/sample_video.mp4
 
 # Using desktop app
-python app.py
+.\venv\Scripts\python.exe app.py
 # Then drag samples/sample_video.mp4 into the app
 ```
 
@@ -84,6 +89,7 @@ python app.py
 - **License:** Ensure sample files are free to use/distribute
 - **Content:** Use appropriate, non-copyrighted content
 - **Git Tracking:** Files in `samples/` are tracked (unlike media files elsewhere)
+- **Private recordings:** Keep private media and benchmark results in the ignored `output/` folder.
 
 ## 📋 Example Structure
 

@@ -1,140 +1,271 @@
 # AI Subtitle Generator
 
-Free Windows-friendly Python app for generating subtitles from audio or video files using OpenAI Whisper. It supports a desktop GUI, command-line usage, MP4 audio extraction, language selection, and subtitle style presets.
+Windows-friendly desktop and command-line subtitle generation using OpenAI Whisper. Audio stays local during transcription; the selected Whisper model may be downloaded on first use and is then read from the local cache.
 
 ## Features
 
-- Desktop app with browse and drag-and-drop support
+- Tkinter desktop app with browse and drag-and-drop support
 - Command-line interface for repeatable workflows
 - MP3, WAV, M4A, FLAC, OGG, WMA, AAC, and MP4 input
-- MP4 audio extraction through FFmpeg
-- Whisper model selection: `tiny`, `base`, `small`, `medium`, `large`
-- Language auto-detect or manual language code selection
-- Subtitle styles: `karaoke`, `short`, `standard`, `reading`
-- SRT, timestamped TXT, and full transcript output
-- SRT caption text is cleaned of punctuation while SRT timestamps stay valid
-- Works locally with no API key
+- Whisper models: `tiny`, `base`, `small`, `medium`, `turbo`, and `large`
+- Language auto-detection or manual language selection
+- Optional vocabulary/context hints for names, brands, and technical terms
+- Phrase-aware correction rules applied to every text output
+- Karaoke, short, standard, and reading caption styles
+- SRT, timestamped TXT, and full-transcript output
+- Bundled-FFmpeg support in the Windows executable
+- Existing outputs are protected unless overwrite is explicitly approved
 
-## Requirements
+## How it works
 
-- Python 3.8+
-- FFmpeg installed and available in PATH
+`Audio/video → FFmpeg decoding → local Whisper transcription → terminology corrections → timed captions and transcript files`
 
-Install dependencies:
+The desktop app and CLI share the same processing code in `subtitle_core.py`.
+No OpenAI API key or paid API subscription is required. Model checkpoints are
+downloaded separately from the application when first selected.
+
+## Windows setup: latest source
+
+Use these steps to install the current code from this repository. The commands
+use the virtual environment directly, so activating it or changing PowerShell's
+execution policy is unnecessary.
+
+### 1. Install prerequisites
+
+- **64-bit Python 3.14**, available from [Python for Windows](https://www.python.org/downloads/windows/). Python 3.11 is also covered by the test workflow. The pinned dependencies require Python 3.11 or newer; use 3.14 for the setup below.
+- [Git for Windows](https://git-scm.com/downloads/win), if using the clone command. Alternatively, [download the source ZIP](https://github.com/aymalkhalid/Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT/archive/refs/heads/main.zip), extract it, and open PowerShell in the extracted project folder.
+- **FFmpeg**, used to decode both audio and video. With Windows Package Manager:
 
 ```powershell
-pip install -r requirements.txt
+winget install --id Gyan.FFmpeg --exact --source winget
 ```
 
-Verify FFmpeg:
+Close and reopen PowerShell after installing FFmpeg, then check:
 
 ```powershell
+py -3.14 --version
 ffmpeg -version
 ```
 
-## Desktop App
+If `winget` is unavailable, use an installation option linked from
+[FFmpeg's download page](https://ffmpeg.org/download.html#build-windows), add its
+`bin` folder to PATH, and reopen PowerShell. As an alternative to PATH, place
+`ffmpeg.exe` at `vendor\ffmpeg\bin\ffmpeg.exe` inside the project.
+The source ZIP and Git checkout do **not** include this binary.
+
+### 2. Get the project
 
 ```powershell
-python app.py
+git clone https://github.com/aymalkhalid/Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT.git
+cd Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT
 ```
 
-Basic flow:
+Skip the clone command if you downloaded the ZIP. Run the remaining commands in
+the project folder, where `app.py` and `requirements.txt` are located.
 
-1. Select or drag in an audio/video file.
-2. Choose model, language, subtitle style, and output formats.
-3. Click `Generate Subtitles`.
-4. Output files are saved beside the input file.
-
-## Command Line
-
-Basic:
+### 3. Create the environment and install dependencies
 
 ```powershell
-python main.py audio.mp3
-python main.py video.mp4
+py -3.14 -m venv venv
+.\venv\Scripts\python.exe -m pip install --upgrade pip
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Useful options:
+If using Python 3.11, replace `py -3.14` with `py -3.11` in the environment-creation
+command. Dependency downloads include PyTorch and can take time and disk space.
+
+### 4. Verify installation and start the app
 
 ```powershell
-python main.py audio.mp3 -m small
-python main.py audio.mp3 --language auto
-python main.py audio.mp3 --language ur
-python main.py audio.mp3 --style karaoke
-python main.py audio.mp3 --style standard -f srt
-python main.py audio.mp3 -o output/my_subtitles
+.\venv\Scripts\python.exe -m pip check
+.\venv\Scripts\python.exe scripts\smoke_runtime.py
+.\venv\Scripts\python.exe app.py
 ```
 
-Available subtitle styles:
+The smoke check imports the installed dependencies and decodes a short generated
+WAV without loading or downloading a Whisper model. You can also double-click
+`run_app.bat`; it selects the project environment automatically.
 
-- `karaoke`: 1-2 words per segment
-- `short`: 2-3 words per segment
-- `standard`: 3-5 words per segment
-- `reading`: 5-8 words per segment
+`install.ps1` is an optional setup helper: it reuses `venv` (or `.venv`) and creates
+`venv` if neither exists, then installs the runtime requirements there. The manual
+commands above are sufficient even when PowerShell script execution is restricted.
 
-Common language codes:
+## Windows executable downloads
+
+Prebuilt Windows downloads are listed on the [Releases page](https://github.com/aymalkhalid/Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT/releases).
+An executable contains the code from its tagged release; follow the source setup
+above for newer changes on `main`. Read that release's requirements: older
+executables may require system FFmpeg, while the current build configuration
+bundles it. Python and pip are unnecessary for a packaged executable. Whisper
+models may still download on first use.
+
+## Desktop app
+
+```powershell
+.\venv\Scripts\python.exe app.py
+```
+
+1. Select or drag in a supported media file.
+2. Choose the model, language, subtitle style, and output formats.
+3. Click **Generate Subtitles**.
+4. Allow the first-use model download if its checkpoint is missing. Internet access is needed for that download; later transcriptions reuse the local cache.
+5. Approve replacement only when existing output files should be overwritten.
+
+## Command line
+
+Use the same environment as the desktop app. These paths are examples; supply a
+media file that exists on your machine. Put paths containing spaces in quotes.
+
+```powershell
+.\venv\Scripts\python.exe main.py "C:\Media\My recording.mp4"
+.\venv\Scripts\python.exe main.py audio.mp3 -m small -f srt
+.\venv\Scripts\python.exe main.py audio.mp3 --language ur --style karaoke
+.\venv\Scripts\python.exe main.py interview.mp3 --prompt "Python, OpenAI, API"
+.\venv\Scripts\python.exe main.py interview.mp3 --prompt-file examples\vocabulary.txt --corrections examples\corrections.txt
+.\venv\Scripts\python.exe main.py tutorial.mp4 --language en --keep-srt-punctuation
+.\venv\Scripts\python.exe main.py audio.mp3 -o output\my_subtitles
+.\venv\Scripts\python.exe main.py audio.mp3 --force
+```
+
+Important options:
+
+- `-m`, `--model`: Whisper model size
+- `-f`, `--format`: `srt`, `txt`, or `both`
+- `--style`: `karaoke`, `short`, `standard`, or `reading`
+- `-l`, `--language`: `auto` or a supported language code
+- `-o`, `--output`: output base path without an extension
+- `--prompt`: inline Whisper vocabulary/context guidance
+- `--prompt-file`: UTF-8 file containing vocabulary/context guidance
+- `--carry-prompt`: apply hints to every internal window for long recordings
+- `--corrections`: UTF-8 phrase-correction file
+- `--keep-srt-punctuation`: retain Whisper punctuation in SRT caption text
+- `--force`: replace existing output files
+
+Run `.\venv\Scripts\python.exe main.py --help` for the complete interface.
+The initial settings are `base`, automatic language detection, karaoke captions,
+and both output formats.
+
+## Model speed, cache, and AMD GPUs
+
+- The application starts with `base`. Compare `small` or `turbo` on your own recordings when choosing a different speed, memory, and recognition tradeoff; no model guarantees perfect accuracy.
+- The desktop app shows the selected model as **loaded in memory**, **cached on disk**, **not downloaded**, or **incomplete**. A cached checkpoint is reused and its integrity is verified by Whisper when loaded.
+- The currently loaded model is reused for later jobs that select the same model. When switching models, the old model reference is released before the new checkpoint is loaded to avoid holding both in memory.
+- The device label reports the backend Torch will actually use. Having an AMD GPU does not accelerate transcription when the installed Torch build reports CPU-only operation.
+- `large` remains available, but the desktop app warns before running it on CPU and recommends `turbo` instead.
+
+## Caption quality controls
+
+Caption styles now apply conservative word-boundary line limits as well as word counts:
+
+- `karaoke`: 1–2 words, one line, up to 24 characters where word boundaries permit
+- `short`: 2–3 words, one line, up to 32 characters where word boundaries permit
+- `standard`: 3–5 words, up to two lines of 42 characters
+- `reading`: 5–8 words, up to two lines of 42 characters
+
+The desktop **Clean punctuation from SRT text** option remains enabled by default. For technical tutorials, clear it (or use `--keep-srt-punctuation`) to preserve terms such as `.NET`, `print()`, and `data[0]`. Caption generation preserves Whisper's word timestamps; it does not stretch or rewrite cue timing. Word groups split when the gap between words exceeds one second so future words do not appear throughout a long pause.
+
+After saving, the desktop app reports overlong lines, invalid or overlapping timing, and cues longer than seven seconds. These are review warnings only, so automated cleanup cannot silently distort speech synchronization.
+
+## Terminology and vocabulary
+
+In the desktop app, select **Configure…** beside **Terminology**.
+
+- Vocabulary hints make Whisper more likely to recognize supplied names and terms, but do not guarantee spelling.
+- Correction rules rewrite matching phrases consistently in SRT, timestamped TXT, and full-transcript outputs.
+- Corrections use one rule per line: `heard phrase => preferred phrase`.
+- Matching is case-insensitive, phrase-aware, longest-first, and non-cascading.
+- Terminology remains in memory for the current app session; it is not automatically saved.
+
+See [docs/TERMINOLOGY.md](docs/TERMINOLOGY.md) and the files under `examples/`.
+
+For measured comparisons on your own recordings, see [docs/ACCURACY.md](docs/ACCURACY.md).
+Compare recognition errors and processing time on the same audio before changing
+your usual model. A caption layout check does not measure recognition accuracy.
+
+## Output files
+
+The complete input stem is retained. For `audio_one.mp3`, the default outputs are:
 
 ```text
-auto, en, ur, hi, ar, es, fr, de, it, pt, zh, ja, ko
+audio_one_subtitle.srt
+audio_one_subtitle.txt
+audio_one_subtitle_full.txt
 ```
 
-## Output Files
+The full transcript is always created. The SRT and timestamped TXT files follow the selected output format.
 
-For `audio.mp3`, default output naming is based on the first 5 characters:
+## Project structure
 
 ```text
-audio_subtitle.srt
-audio_subtitle.txt
-audio_subtitle_full.txt
+app.py                      Desktop UI adapter
+main.py                     CLI adapter
+subtitle_core.py            Shared validation, FFmpeg, caption, and output logic
+tests/                      Offline unit and mocked integration tests
+examples/                   Vocabulary and correction-rule examples
+AI-Subtitle-Generator.spec  Canonical Windows release configuration
+vendor/ffmpeg/              FFmpeg binary location and notices
+docs/                       Additional user and release guides
 ```
 
-SRT example:
+## Offline tests
 
-```srt
-1
-00:00:00,000 --> 00:00:01,000
-Watch the
-
-2
-00:00:01,000 --> 00:00:02,000
-eyes
-```
-
-## Build Windows EXE
-
-Recommended:
+These tests do not load a Whisper model or access the network:
 
 ```powershell
-.\venv\Scripts\python.exe -m PyInstaller AI-Subtitle-Generator.spec --clean
+.\venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-If the old EXE is locked, build into a fresh folder:
+An actual transcription test is separate because it may download a model and can be resource-intensive.
+
+With the runtime dependencies installed, check real FFmpeg decoding without a
+Whisper model or network access:
 
 ```powershell
-.\venv\Scripts\python.exe -m PyInstaller AI-Subtitle-Generator.spec --clean --workpath pyinstaller_work_manual --distpath dist_manual
+.\venv\Scripts\python.exe scripts/smoke_runtime.py
 ```
 
-Output:
+The Windows test workflow checks Python 3.11 and 3.14, with separate runtime
+dependency/import/decoding jobs. Real transcription and packaged-executable
+acceptance remain separate checks.
+
+## Build the Windows executable
+
+Install build dependencies and build from the canonical spec:
+
+```powershell
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\build_exe.ps1
+```
+
+Release builds require `vendor\ffmpeg\bin\ffmpeg.exe`. The resulting executable is written to:
 
 ```text
-dist_manual\AI-Subtitle-Generator.exe
+dist\AI-Subtitle-Generator.exe
 ```
 
-## What Changed Recently
-
-- Added language auto-detect and manual language selection.
-- Added subtitle style presets for karaoke, short, standard, and reading captions.
-- Changed default subtitle style to 1-2 word karaoke captions.
-- Removed punctuation from SRT caption text.
-- Kept SRT timestamp commas intact because they are required by the SRT format.
-- Fixed GUI model reloading so the selected Whisper model is reused when possible.
-- Updated docs for GUI and CLI usage.
+The bundled FFmpeg build must be distributed with its applicable notices and obligations. The spec includes `vendor\ffmpeg\LICENSE` and `vendor\ffmpeg\README.md`; verify that these match the exact binary before publishing.
 
 ## Notes
 
-- First use may download the selected Whisper model.
-- Larger models are more accurate but slower and require more RAM.
-- If MP4 processing fails, confirm FFmpeg is installed and available in PATH.
+- No OpenAI API key is required.
+- First use of a model may require an internet connection for its download.
+- Larger models use more resources; benchmark your recordings before changing the initial `base` selection.
+- SRT caption punctuation cleanup is currently enabled by default.
+- Test the packaged executable on a clean Windows machine before publishing it.
+
+## Troubleshooting installation
+
+| Problem | Next step |
+|---|---|
+| `py` or Python is not found | Install 64-bit Python 3.14, reopen PowerShell, and check `py -3.14 --version`. |
+| `No module named whisper` | Install requirements with `.\venv\Scripts\python.exe -m pip install -r requirements.txt`, then launch with that same interpreter. |
+| FFmpeg was not found | Reopen PowerShell after installation and run `ffmpeg -version`, or provide the project-local binary described above. |
+| `No matching distribution found` | Check that the environment uses 64-bit Python 3.14 or 3.11, upgrade pip in that environment, and retry. |
+| First transcription appears slow | Check the model-download status. A missing model must download before transcription; `base` is the initial model. |
+| Output files already exist | Choose a different CLI output path or explicitly approve replacement; `--force` replaces CLI outputs. |
+
+When reporting an issue, include the error, Python version, model, and input
+format. Keep private recordings and transcripts out of public issues.
 
 ## Credits
 

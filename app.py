@@ -1,203 +1,52 @@
-"""
-AI Subtitle Generator - Desktop Application
-Drag-and-drop or browse audio/video files to generate subtitles.
-Supports MP4 video files by extracting audio automatically.
-"""
+"""Tkinter desktop entry point for the AI Subtitle Generator."""
 
+import gc
 import os
+import queue
 import sys
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
-from tkinter import font as tkfont
 import threading
+import tkinter as tk
+from dataclasses import dataclass
 from pathlib import Path
-import whisper
-from datetime import timedelta
-import subprocess
-import tempfile
+from tkinter import filedialog, font as tkfont, messagebox, ttk
+
+from subtitle_core import (
+    LANGUAGE_OPTIONS,
+    MAX_INITIAL_PROMPT_CHARS,
+    MODEL_DOWNLOAD_NOTICE,
+    MODEL_NAMES,
+    STYLE_LABEL_TO_KEY,
+    SUBTITLE_STYLES,
+    analyze_caption_quality,
+    detect_compute_backend,
+    ffmpeg_missing_message,
+    find_existing_outputs,
+    find_ffmpeg_executable,
+    generate_output_filename,
+    get_model_cache_info,
+    load_whisper_model,
+    normalize_initial_prompt,
+    parse_correction_rules,
+    save_subtitles,
+    transcribe_file,
+    validate_input_file,
+)
 
 
-LANGUAGE_OPTIONS = {
-    "Auto Detect": None,
-    "English": "en",
-    "Urdu": "ur",
-    "Hindi": "hi",
-    "Arabic": "ar",
-    "Spanish": "es",
-    "French": "fr",
-    "German": "de",
-    "Italian": "it",
-    "Portuguese": "pt",
-    "Chinese": "zh",
-    "Japanese": "ja",
-    "Korean": "ko",
-}
-
-
-SUBTITLE_STYLES = {
-    "Karaoke (1-2 words)": {"min": 1, "max": 2},
-    "Short (2-3 words)": {"min": 2, "max": 3},
-    "Standard (3-5 words)": {"min": 3, "max": 5},
-    "Reading (5-8 words)": {"min": 5, "max": 8},
-}
-
-
-SRT_TEXT_PUNCTUATION = '.,!?;:"()[]{}<>'
-
-
-def clean_srt_subtitle_text(text):
-    """Remove punctuation from SRT caption text while leaving timestamps untouched."""
-    cleaned_words = [
-        word.strip(SRT_TEXT_PUNCTUATION)
-        for word in text.split()
-    ]
-    return ' '.join(word for word in cleaned_words if word)
-
-
-def extract_audio_from_video(video_path, output_audio_path=None):
-    """
-    Extract audio from video file (MP4) and convert to MP3 using FFmpeg.
-
-    Args:
-        video_path: Path to input video file (MP4)
-        output_audio_path: Path for output audio file. If None, creates temp file.
-
-    Returns:
-        Path to extracted audio file (MP3)
-
-    Raises:
-        Exception: If FFmpeg extraction fails
-    """
-    if output_audio_path is None:
-        # Create temporary file in same directory as video
-        video_dir = os.path.dirname(video_path)
-        temp_file = tempfile.NamedTemporaryFile(
-            suffix='.mp3',
-            dir=video_dir if video_dir else None,
-            delete=False
-        )
-        output_audio_path = temp_file.name
-        temp_file.close()
-
-    try:
-        # Use FFmpeg to extract audio from video
-        # -i: input file
-        # -vn: disable video (audio only)
-        # -acodec libmp3lame: use MP3 codec
-        # -ar 16000: sample rate 16kHz (good for speech recognition)
-        # -ac 1: mono channel (reduces file size)
-        # -y: overwrite output file if exists
-        subprocess.run(
-            [
-                'ffmpeg',
-                '-i', video_path,
-                '-vn',  # No video
-                '-acodec', 'libmp3lame',
-                '-ar', '16000',  # Sample rate
-                '-ac', '1',  # Mono
-                '-y',  # Overwrite output
-                output_audio_path
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,  # Suppress FFmpeg output
-            stderr=subprocess.DEVNULL
-        )
-        return output_audio_path
-    except subprocess.CalledProcessError as e:
-        raise Exception(f"Failed to extract audio from video: {str(e)}")
-    except FileNotFoundError:
-        raise Exception("FFmpeg not found. Please install FFmpeg and ensure it's in your system PATH.")
-
-
-def create_word_segments(segments, max_words_per_segment=2, min_words_per_segment=1):
-    """
-    Create subtitle segments using word-level timestamps.
-    Each segment gets its own timestamp based on first and last word.
-
-    Args:
-        segments: Whisper segments with word_timestamps
-        max_words_per_segment: Maximum words per segment (default: 2)
-        min_words_per_segment: Minimum words per segment (default: 1)
-
-    Returns:
-        List of new segments with the requested word count and appropriate timestamps
-    """
-    new_segments = []
-
-    for segment in segments:
-        # Get words from segment
-        words = [word for word in segment.get('words', []) if word.get('word', '').strip()]
-        if not words:
-            # Fallback: if no word timestamps, use segment as-is
-            new_segments.append(segment)
-            continue
-
-        # Group words into the selected subtitle style
-        word_groups = []
-        current_group = []
-
-        for word_info in words:
-            current_group.append(word_info)
-
-            # Check if we should create a new segment
-            if len(current_group) >= max_words_per_segment:
-                word_groups.append(current_group)
-                current_group = []
-
-        # Handle remaining words (if any)
-        if current_group:
-            # If the final group is too short, rebalance from the previous group.
-            if len(current_group) < min_words_per_segment and word_groups:
-                previous_group = word_groups[-1]
-                while len(current_group) < min_words_per_segment and len(previous_group) > min_words_per_segment:
-                    current_group.insert(0, previous_group.pop())
-            word_groups.append(current_group)
-
-        for word_group in word_groups:
-            segment_text = ' '.join([w.get('word', '').strip() for w in word_group])
-            segment_start = word_group[0].get('start', segment['start'])
-            segment_end = word_group[-1].get('end', segment['end'])
-
-            new_segments.append({
-                'start': segment_start,
-                'end': segment_end,
-                'text': segment_text
-            })
-
-    return new_segments
-
-
-def generate_output_filename(input_file_path):
-    """
-    Generate output filename based on input file.
-    Format: first 5 characters of input filename + "_subtitle"
-
-    Example: aymal_khalid_khan.mp3 -> aymal_subtitle
-
-    Args:
-        input_file_path: Full path to input audio file
-
-    Returns:
-        Full path for output file (without extension)
-    """
-    # Get directory and filename
-    directory = os.path.dirname(input_file_path)
-    filename_with_ext = os.path.basename(input_file_path)
-    filename_without_ext = os.path.splitext(filename_with_ext)[0]
-
-    # Get first 5 characters (or whole name if shorter)
-    prefix = filename_without_ext[:5]
-
-    # Generate output filename
-    output_filename = f"{prefix}_subtitle"
-
-    # Combine with directory (same directory as input file)
-    if directory:
-        output_path = os.path.join(directory, output_filename)
-    else:
-        output_path = output_filename
-
-    return output_path
+@dataclass(frozen=True)
+class GenerationRequest:
+    input_path: str
+    model_name: str
+    language_code: str | None
+    subtitle_style: str
+    output_format: str
+    output_base: str
+    overwrite: bool
+    ffmpeg_path: str
+    initial_prompt: str | None = None
+    carry_initial_prompt: bool = False
+    corrections: tuple[tuple[str, str], ...] = ()
+    strip_srt_punctuation: bool = True
 
 
 class SubtitleGeneratorApp:
@@ -206,59 +55,69 @@ class SubtitleGeneratorApp:
         self.root.title("AI Subtitle Generator")
         self.root.geometry("700x780")
         self.root.resizable(False, False)
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-        # Variables
         self.audio_file_path = tk.StringVar()
         self.model_size = tk.StringVar(value="base")
         self.language = tk.StringVar(value="Auto Detect")
-        self.subtitle_style = tk.StringVar(value="Karaoke (1-2 words)")
+        self.subtitle_style = tk.StringVar(value=SUBTITLE_STYLES["karaoke"]["label"])
         self.output_srt = tk.BooleanVar(value=True)
         self.output_txt = tk.BooleanVar(value=True)
+        self.strip_srt_punctuation = tk.BooleanVar(value=True)
+        self.terminology_summary = tk.StringVar(value="No hints or corrections")
+        self.model_status = tk.StringVar(value="Checking model cache and compute device…")
+        self.initial_prompt = None
+        self.carry_initial_prompt = False
+        self.correction_rules = ()
+
         self.is_processing = False
+        self.worker_thread = None
+        self.ui_events = queue.Queue()
         self.whisper_model = None
         self.loaded_model_name = None
+        self.compute_backend = None
+        self.ffmpeg_path = find_ffmpeg_executable()
 
-        # Setup UI
         self.setup_ui()
-
-        # Enable drag and drop
         self.setup_drag_drop()
+        self._refresh_model_status()
+        self.root.after(50, self._drain_ui_events)
+        threading.Thread(target=self._detect_compute_backend, daemon=True).start()
 
     def setup_ui(self):
-        """Create the user interface"""
-        # Title
         title_font = tkfont.Font(family="Segoe UI", size=18, weight="bold")
-        title_label = tk.Label(
+        tk.Label(
             self.root,
             text="🎙️ AI Subtitle Generator",
             font=title_font,
-            fg="#2c3e50"
-        )
-        title_label.pack(pady=20)
+            fg="#2c3e50",
+        ).pack(pady=20)
 
-        # Drag and Drop Area
         self.drop_frame = tk.Frame(
             self.root,
             bg="#ecf0f1",
             relief=tk.RIDGE,
             borderwidth=2,
-            height=200
+            height=170,
         )
         self.drop_frame.pack(padx=30, pady=10, fill=tk.X)
-        self.drop_frame.pack_propagate(False)  # Maintain fixed height
+        self.drop_frame.pack_propagate(False)
 
-        drop_label = tk.Label(
+        ffmpeg_status = "FFmpeg ready" if self.ffmpeg_path else "FFmpeg is required"
+        supported_formats = "MP3, WAV, M4A, FLAC, OGG, WMA, AAC, MP4"
+        tk.Label(
             self.drop_frame,
-            text="📁 Drag & Drop Audio/Video File Here\n\n(MP3, WAV, MP4, M4A, FLAC, etc.)\n\nor",
+            text=(
+                "📁 Drag & Drop Audio/Video File Here\n\n"
+                f"({supported_formats})\n{ffmpeg_status}\n\nor"
+            ),
             font=("Segoe UI", 11),
             bg="#ecf0f1",
             fg="#7f8c8d",
-            justify=tk.CENTER
-        )
-        drop_label.pack(expand=True, pady=(20, 5))
+            justify=tk.CENTER,
+        ).pack(expand=True, pady=(10, 5))
 
-        # Browse Button
-        browse_btn = tk.Button(
+        self.browse_btn = tk.Button(
             self.drop_frame,
             text="📂 Browse Files",
             command=self.browse_file,
@@ -270,165 +129,170 @@ class SubtitleGeneratorApp:
             cursor="hand2",
             padx=20,
             pady=8,
-            relief=tk.FLAT
+            relief=tk.FLAT,
         )
-        browse_btn.pack(pady=(0, 20))
+        self.browse_btn.pack(pady=(0, 10))
 
-        # Selected File Display
         file_frame = tk.Frame(self.root)
         file_frame.pack(padx=30, pady=10, fill=tk.X)
-
-        tk.Label(
-            file_frame,
-            text="Selected File:",
-            font=("Segoe UI", 10, "bold")
-        ).pack(anchor=tk.W)
-
+        tk.Label(file_frame, text="Selected File:", font=("Segoe UI", 10, "bold")).pack(
+            anchor=tk.W
+        )
         self.file_label = tk.Label(
             file_frame,
             textvariable=self.audio_file_path,
             font=("Segoe UI", 9),
             fg="#27ae60",
             anchor=tk.W,
-            wraplength=640
+            wraplength=640,
         )
         self.file_label.pack(anchor=tk.W, pady=5)
 
-        # Settings Frame
         settings_frame = tk.LabelFrame(
             self.root,
             text="Settings",
             font=("Segoe UI", 10, "bold"),
             padx=15,
-            pady=15
+            pady=15,
         )
         settings_frame.pack(padx=30, pady=10, fill=tk.X)
 
-        # Model Selection
         model_frame = tk.Frame(settings_frame)
         model_frame.pack(fill=tk.X, pady=5)
-
-        tk.Label(
-            model_frame,
-            text="AI Model:",
-            font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT)
-
-        model_combo = ttk.Combobox(
+        tk.Label(model_frame, text="AI Model:", font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        self.model_combo = ttk.Combobox(
             model_frame,
             textvariable=self.model_size,
-            values=["tiny", "base", "small", "medium", "large"],
+            values=MODEL_NAMES,
             state="readonly",
             width=15,
-            font=("Segoe UI", 9)
+            font=("Segoe UI", 9),
         )
-        model_combo.pack(side=tk.LEFT, padx=10)
-
+        self.model_combo.pack(side=tk.LEFT, padx=10)
+        self.model_combo.bind("<<ComboboxSelected>>", self._refresh_model_status)
         tk.Label(
             model_frame,
-            text="(tiny=fastest, large=most accurate)",
+            textvariable=self.model_status,
             font=("Segoe UI", 8),
-            fg="#7f8c8d"
+            fg="#7f8c8d",
+            justify=tk.LEFT,
+            wraplength=390,
         ).pack(side=tk.LEFT)
 
-        # Language Selection
         language_frame = tk.Frame(settings_frame)
         language_frame.pack(fill=tk.X, pady=5)
-
-        tk.Label(
-            language_frame,
-            text="Language:",
-            font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT)
-
-        language_combo = ttk.Combobox(
+        tk.Label(language_frame, text="Language:", font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        self.language_combo = ttk.Combobox(
             language_frame,
             textvariable=self.language,
-            values=list(LANGUAGE_OPTIONS.keys()),
+            values=tuple(LANGUAGE_OPTIONS),
             state="readonly",
             width=18,
-            font=("Segoe UI", 9)
+            font=("Segoe UI", 9),
         )
-        language_combo.pack(side=tk.LEFT, padx=10)
-
+        self.language_combo.pack(side=tk.LEFT, padx=10)
         tk.Label(
             language_frame,
             text="(Auto Detect lets Whisper choose)",
             font=("Segoe UI", 8),
-            fg="#7f8c8d"
+            fg="#7f8c8d",
         ).pack(side=tk.LEFT)
 
-        # Subtitle Style Selection
         style_frame = tk.Frame(settings_frame)
         style_frame.pack(fill=tk.X, pady=5)
-
-        tk.Label(
-            style_frame,
-            text="Subtitle Style:",
-            font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT)
-
-        style_combo = ttk.Combobox(
+        tk.Label(style_frame, text="Subtitle Style:", font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        self.style_combo = ttk.Combobox(
             style_frame,
             textvariable=self.subtitle_style,
-            values=list(SUBTITLE_STYLES.keys()),
+            values=tuple(STYLE_LABEL_TO_KEY),
             state="readonly",
             width=22,
-            font=("Segoe UI", 9)
+            font=("Segoe UI", 9),
         )
-        style_combo.pack(side=tk.LEFT, padx=10)
-
+        self.style_combo.pack(side=tk.LEFT, padx=10)
         tk.Label(
             style_frame,
             text="(Karaoke is best for short-form video)",
             font=("Segoe UI", 8),
-            fg="#7f8c8d"
+            fg="#7f8c8d",
         ).pack(side=tk.LEFT)
 
-        # Output Format
         output_frame = tk.Frame(settings_frame)
         output_frame.pack(fill=tk.X, pady=10)
-
-        tk.Label(
-            output_frame,
-            text="Output Formats:",
-            font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT)
-
-        tk.Checkbutton(
+        tk.Label(output_frame, text="Output Formats:", font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        self.srt_checkbutton = tk.Checkbutton(
             output_frame,
             text="SRT (Subtitle)",
             variable=self.output_srt,
-            font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT, padx=10)
-
-        tk.Checkbutton(
+            font=("Segoe UI", 9),
+        )
+        self.srt_checkbutton.pack(side=tk.LEFT, padx=10)
+        self.txt_checkbutton = tk.Checkbutton(
             output_frame,
             text="TXT (Plain Text)",
             variable=self.output_txt,
-            font=("Segoe UI", 9)
+            font=("Segoe UI", 9),
+        )
+        self.txt_checkbutton.pack(side=tk.LEFT)
+
+        quality_frame = tk.Frame(settings_frame)
+        quality_frame.pack(fill=tk.X, pady=(0, 4))
+        tk.Label(quality_frame, text="Caption Quality:", font=("Segoe UI", 9)).pack(
+            side=tk.LEFT
+        )
+        self.punctuation_checkbutton = tk.Checkbutton(
+            quality_frame,
+            text="Clean punctuation from SRT text",
+            variable=self.strip_srt_punctuation,
+            font=("Segoe UI", 9),
+        )
+        self.punctuation_checkbutton.pack(side=tk.LEFT, padx=10)
+        tk.Label(
+            quality_frame,
+            text="(styles also control line length)",
+            font=("Segoe UI", 8),
+            fg="#7f8c8d",
         ).pack(side=tk.LEFT)
 
-        # Progress Bar
+        terminology_frame = tk.Frame(settings_frame)
+        terminology_frame.pack(fill=tk.X, pady=(4, 0))
+        tk.Label(
+            terminology_frame,
+            text="Terminology:",
+            font=("Segoe UI", 9),
+        ).pack(side=tk.LEFT)
+        self.terminology_button = tk.Button(
+            terminology_frame,
+            text="Configure…",
+            command=self.open_terminology_dialog,
+            font=("Segoe UI", 9),
+            padx=10,
+            relief=tk.GROOVE,
+        )
+        self.terminology_button.pack(side=tk.LEFT, padx=10)
+        tk.Label(
+            terminology_frame,
+            textvariable=self.terminology_summary,
+            font=("Segoe UI", 8),
+            fg="#7f8c8d",
+        ).pack(side=tk.LEFT)
+
         self.progress_frame = tk.Frame(self.root)
         self.progress_frame.pack(padx=30, pady=10, fill=tk.X)
-
         self.progress_label = tk.Label(
             self.progress_frame,
             text="Ready to process audio",
             font=("Segoe UI", 9),
-            fg="#7f8c8d"
+            fg="#7f8c8d",
         )
         self.progress_label.pack(anchor=tk.W)
-
         self.progress_bar = ttk.Progressbar(
             self.progress_frame,
-            mode='indeterminate',
-            length=640
+            mode="indeterminate",
+            length=640,
         )
         self.progress_bar.pack(pady=5, fill=tk.X)
 
-        # Generate Button
         self.generate_btn = tk.Button(
             self.root,
             text="🚀 Generate Subtitles",
@@ -442,273 +306,541 @@ class SubtitleGeneratorApp:
             padx=30,
             pady=15,
             relief=tk.FLAT,
-            state=tk.DISABLED
+            state=tk.DISABLED,
         )
         self.generate_btn.pack(pady=20)
 
     def setup_drag_drop(self):
-        """Setup drag and drop functionality"""
-        # Check if TkinterDnD is available
-        if hasattr(self.root, 'drop_target_register'):
-            # TkinterDnD is available
+        if hasattr(self.root, "drop_target_register"):
             try:
-                self.drop_frame.drop_target_register('DND_Files')
-                self.drop_frame.dnd_bind('<<Drop>>', self.on_drop)
-            except:
+                self.drop_frame.drop_target_register("DND_Files")
+                self.drop_frame.dnd_bind("<<Drop>>", self.on_drop)
+            except (AttributeError, tk.TclError):
                 pass
-
-        # Fallback: Make drop frame clickable to browse
-        self.drop_frame.bind("<Button-1>", lambda e: self.browse_file())
+        self.drop_frame.bind("<Button-1>", lambda _event: self.browse_file())
 
     def on_drop(self, event):
-        """Handle file drop event"""
+        if self.is_processing:
+            return
         try:
             files = self.root.tk.splitlist(event.data)
             if files:
-                file_path = files[0].strip('{}').strip('"')
-                self.set_audio_file(file_path)
-        except:
+                self.set_audio_file(files[0].strip("{}").strip('"'))
+        except (AttributeError, tk.TclError):
             pass
 
     def browse_file(self):
-        """Open file browser dialog"""
+        if self.is_processing:
+            return
         file_path = filedialog.askopenfilename(
             title="Select Audio or Video File",
             filetypes=[
                 ("Audio/Video Files", "*.mp3 *.wav *.m4a *.flac *.ogg *.wma *.aac *.mp4"),
-                ("Video Files", "*.mp4"),
                 ("Audio Files", "*.mp3 *.wav *.m4a *.flac *.ogg *.wma *.aac"),
-                ("MP3 Files", "*.mp3"),
-                ("WAV Files", "*.wav"),
-                ("All Files", "*.*")
-            ]
+                ("MP4 Video Files", "*.mp4"),
+                ("All Files", "*.*"),
+            ],
         )
         if file_path:
             self.set_audio_file(file_path)
 
     def set_audio_file(self, file_path):
-        """Set the selected audio file"""
-        if not os.path.exists(file_path):
-            messagebox.showerror("Error", "File not found!")
+        if self.is_processing:
+            return
+        try:
+            validate_input_file(file_path)
+        except (FileNotFoundError, ValueError) as error:
+            messagebox.showwarning("Invalid File", str(error))
             return
 
-        # Validate file extension
-        valid_extensions = ['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma', '.aac', '.mp4']
-        file_ext = os.path.splitext(file_path)[1].lower()
-
-        if file_ext not in valid_extensions:
-            messagebox.showwarning(
-                "Invalid File",
-                f"Please select a valid audio or video file.\nSupported formats: MP3, WAV, M4A, FLAC, OGG, WMA, AAC, MP4"
-            )
+        self.ffmpeg_path = find_ffmpeg_executable()
+        if not self.ffmpeg_path:
+            messagebox.showwarning("FFmpeg Required", ffmpeg_missing_message())
             return
 
         self.audio_file_path.set(file_path)
         self.generate_btn.config(state=tk.NORMAL)
         self.progress_label.config(text=f"Ready to process: {os.path.basename(file_path)}")
 
-    def format_timestamp(self, seconds):
-        """Convert seconds to SRT timestamp format"""
-        td = timedelta(seconds=seconds)
-        hours = td.seconds // 3600
-        minutes = (td.seconds % 3600) // 60
-        secs = td.seconds % 60
-        millis = td.microseconds // 1000
-        return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+    def _selected_output_format(self):
+        if self.output_srt.get() and self.output_txt.get():
+            return "both"
+        if self.output_srt.get():
+            return "srt"
+        if self.output_txt.get():
+            return "txt"
+        return None
 
-    def get_subtitle_style_limits(self):
-        """Return min/max word settings for the selected subtitle style"""
-        return SUBTITLE_STYLES.get(self.subtitle_style.get(), SUBTITLE_STYLES["Karaoke (1-2 words)"])
+    def _detect_compute_backend(self):
+        """Detect Torch acceleration away from Tk's main thread."""
+        try:
+            backend = detect_compute_backend()
+        except Exception as error:
+            self.ui_events.put(("device_error", str(error)))
+            return
+        self.ui_events.put(("device", backend))
 
-    def get_language_code(self):
-        """Return Whisper language code for the selected language, or None for auto detect"""
-        return LANGUAGE_OPTIONS.get(self.language.get())
+    def _refresh_model_status(self, _event=None):
+        """Show whether the selected model is in memory, cached, or missing."""
+        model_name = self.model_size.get()
+        if self.whisper_model is not None and self.loaded_model_name == model_name:
+            model_description = "loaded in memory"
+        else:
+            try:
+                cache_info = get_model_cache_info(model_name)
+            except (OSError, ValueError):
+                model_description = "cache status unavailable"
+            else:
+                cache_descriptions = {
+                    "present": "cached on disk",
+                    "missing": "not downloaded",
+                    "incomplete": "incomplete cache; download required",
+                    "invalid": "invalid cache path",
+                }
+                model_description = cache_descriptions[cache_info.state]
 
-    def generate_srt_content(self, segments, max_words_per_segment=2, min_words_per_segment=1):
-        """Generate SRT format content with the selected subtitle style"""
-        word_segments = create_word_segments(
-            segments,
-            max_words_per_segment=max_words_per_segment,
-            min_words_per_segment=min_words_per_segment
+        details = [f"{model_name}: {model_description}"]
+        if model_name == "turbo":
+            details.append("recommended fast, high-quality option")
+        if self.compute_backend is not None:
+            details.append(self.compute_backend.label)
+            if model_name == "large" and not self.compute_backend.accelerated:
+                details.append("very slow on CPU; use turbo")
+        self.model_status.set(" • ".join(details))
+
+    def open_terminology_dialog(self):
+        """Edit in-memory Whisper hints and deterministic correction rules."""
+        if self.is_processing:
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Terminology and Vocabulary")
+        dialog.geometry("620x560")
+        dialog.minsize(560, 500)
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        content = tk.Frame(dialog, padx=18, pady=16)
+        content.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(
+            content,
+            text="Vocabulary hints",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(anchor=tk.W)
+        tk.Label(
+            content,
+            text=(
+                "Names, brands, and technical terms that Whisper should expect. "
+                "Hints improve probability but do not guarantee spelling."
+            ),
+            font=("Segoe UI", 9),
+            fg="#555555",
+            justify=tk.LEFT,
+            wraplength=570,
+        ).pack(anchor=tk.W, pady=(2, 6))
+
+        prompt_text = tk.Text(content, height=5, wrap=tk.WORD, font=("Segoe UI", 9))
+        prompt_text.pack(fill=tk.X)
+        if self.initial_prompt:
+            prompt_text.insert("1.0", self.initial_prompt)
+
+        prompt_count = tk.StringVar()
+
+        def update_prompt_count(_event=None):
+            character_count = len(prompt_text.get("1.0", "end-1c"))
+            prompt_count.set(f"{character_count}/{MAX_INITIAL_PROMPT_CHARS} characters")
+
+        prompt_text.bind("<KeyRelease>", update_prompt_count)
+        tk.Label(
+            content,
+            textvariable=prompt_count,
+            font=("Segoe UI", 8),
+            fg="#7f8c8d",
+        ).pack(anchor=tk.E)
+        update_prompt_count()
+
+        carry_prompt = tk.BooleanVar(value=self.carry_initial_prompt)
+        tk.Checkbutton(
+            content,
+            text="Apply vocabulary hints to every decoding window (advanced; useful for long files)",
+            variable=carry_prompt,
+            font=("Segoe UI", 9),
+        ).pack(anchor=tk.W, pady=(2, 12))
+
+        tk.Label(
+            content,
+            text="Guaranteed phrase corrections",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(anchor=tk.W)
+        tk.Label(
+            content,
+            text=(
+                "One rule per line: heard phrase => preferred phrase. "
+                "Matching is case-insensitive and phrase-aware. Lines starting with # are comments."
+            ),
+            font=("Segoe UI", 9),
+            fg="#555555",
+            justify=tk.LEFT,
+            wraplength=570,
+        ).pack(anchor=tk.W, pady=(2, 6))
+
+        corrections_text = tk.Text(content, height=10, wrap=tk.WORD, font=("Consolas", 9))
+        corrections_text.pack(fill=tk.BOTH, expand=True)
+        if self.correction_rules:
+            corrections_text.insert(
+                "1.0",
+                "\n".join(f"{source} => {replacement}" for source, replacement in self.correction_rules),
+            )
+
+        button_frame = tk.Frame(content)
+        button_frame.pack(fill=tk.X, pady=(12, 0))
+
+        def load_rules_file():
+            rules_path = filedialog.askopenfilename(
+                parent=dialog,
+                title="Load Correction Rules",
+                filetypes=[("Text Files", "*.txt"), ("All Files", "*.*")],
+            )
+            if not rules_path:
+                return
+            try:
+                rules_content = Path(rules_path).read_text(encoding="utf-8-sig")
+                parse_correction_rules(rules_content)
+            except (OSError, UnicodeError, ValueError) as error:
+                messagebox.showerror("Invalid Correction File", str(error), parent=dialog)
+                return
+            corrections_text.delete("1.0", tk.END)
+            corrections_text.insert("1.0", rules_content)
+
+        def save_terminology():
+            try:
+                initial_prompt = normalize_initial_prompt(prompt_text.get("1.0", "end-1c"))
+                corrections = parse_correction_rules(
+                    corrections_text.get("1.0", "end-1c")
+                )
+                if carry_prompt.get() and not initial_prompt:
+                    raise ValueError(
+                        "Applying hints to every window requires non-empty vocabulary hints"
+                    )
+            except ValueError as error:
+                messagebox.showerror("Invalid Terminology", str(error), parent=dialog)
+                return
+
+            self.initial_prompt = initial_prompt
+            self.carry_initial_prompt = carry_prompt.get()
+            self.correction_rules = corrections
+
+            summary_parts = []
+            if initial_prompt:
+                summary_parts.append(f"{len(initial_prompt)}-character hint")
+            if corrections:
+                summary_parts.append(f"{len(corrections)} correction(s)")
+            self.terminology_summary.set(
+                ", ".join(summary_parts) if summary_parts else "No hints or corrections"
+            )
+            dialog.destroy()
+
+        tk.Button(
+            button_frame,
+            text="Load Rules…",
+            command=load_rules_file,
+            font=("Segoe UI", 9),
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            button_frame,
+            text="Cancel",
+            command=dialog.destroy,
+            font=("Segoe UI", 9),
+        ).pack(side=tk.RIGHT)
+        tk.Button(
+            button_frame,
+            text="Save",
+            command=save_terminology,
+            font=("Segoe UI", 9, "bold"),
+            bg="#27ae60",
+            fg="white",
+            padx=14,
+        ).pack(side=tk.RIGHT, padx=(0, 8))
+
+        prompt_text.focus_set()
+
+    def _build_request(self):
+        input_path = self.audio_file_path.get()
+        if not input_path:
+            messagebox.showwarning("No File", "Please select an audio or video file first.")
+            return None
+
+        output_format = self._selected_output_format()
+        if not output_format:
+            messagebox.showwarning("No Output", "Please select at least one output format.")
+            return None
+
+        try:
+            validate_input_file(input_path)
+        except (FileNotFoundError, ValueError) as error:
+            messagebox.showerror("Invalid File", str(error))
+            return None
+
+        ffmpeg_path = find_ffmpeg_executable()
+        if not ffmpeg_path:
+            messagebox.showerror("FFmpeg Required", ffmpeg_missing_message())
+            return None
+
+        model_name = self.model_size.get()
+        changing_model = self.whisper_model is None or self.loaded_model_name != model_name
+        if changing_model and model_name == "large":
+            backend = self.compute_backend
+            if backend is None:
+                try:
+                    backend = detect_compute_backend()
+                except Exception:
+                    backend = None
+                else:
+                    self.compute_backend = backend
+                    self._refresh_model_status()
+            if backend is not None and not backend.accelerated:
+                should_continue = messagebox.askyesno(
+                    "Large Model on CPU",
+                    "The installed Whisper/Torch stack will run this model on the CPU. "
+                    "Large can take a long time and use substantial memory.\n\n"
+                    "Turbo is the recommended fast, high-quality option on this computer.\n\n"
+                    "Continue with Large anyway?",
+                )
+                if not should_continue:
+                    return None
+
+        try:
+            cache_info = get_model_cache_info(model_name)
+        except (OSError, ValueError):
+            cache_info = None
+        if changing_model and (cache_info is None or not cache_info.is_available):
+            cache_detail = ""
+            if cache_info is not None and cache_info.state == "incomplete":
+                cache_detail = "\n\nAn incomplete cached file was found and must be downloaded again."
+            should_continue = messagebox.askokcancel(
+                "Model Download Notice",
+                f"{MODEL_DOWNLOAD_NOTICE}{cache_detail}\n\nSelected model: {model_name}\n\nContinue?",
+            )
+            if not should_continue:
+                return None
+
+        output_base = generate_output_filename(input_path)
+        existing_outputs = find_existing_outputs(output_base, output_format)
+        overwrite = False
+        if existing_outputs:
+            names = "\n".join(f"• {path.name}" for path in existing_outputs)
+            overwrite = messagebox.askyesno(
+                "Overwrite Existing Files?",
+                f"These output files already exist:\n\n{names}\n\nReplace them?",
+            )
+            if not overwrite:
+                return None
+
+        return GenerationRequest(
+            input_path=input_path,
+            model_name=model_name,
+            language_code=LANGUAGE_OPTIONS[self.language.get()],
+            subtitle_style=STYLE_LABEL_TO_KEY[self.subtitle_style.get()],
+            output_format=output_format,
+            output_base=output_base,
+            overwrite=overwrite,
+            ffmpeg_path=ffmpeg_path,
+            initial_prompt=self.initial_prompt,
+            carry_initial_prompt=self.carry_initial_prompt,
+            corrections=self.correction_rules,
+            strip_srt_punctuation=self.strip_srt_punctuation.get(),
         )
-
-        srt_content = []
-        for i, segment in enumerate(word_segments, start=1):
-            start_time = self.format_timestamp(segment['start'])
-            end_time = self.format_timestamp(segment['end'])
-            text = clean_srt_subtitle_text(segment['text'])
-
-            srt_content.append(f"{i}")
-            srt_content.append(f"{start_time} --> {end_time}")
-            srt_content.append(text)
-            srt_content.append("")
-
-        return "\n".join(srt_content)
-
-    def generate_txt_content(self, segments, max_words_per_segment=2, min_words_per_segment=1):
-        """Generate plain text format content with the selected subtitle style"""
-        word_segments = create_word_segments(
-            segments,
-            max_words_per_segment=max_words_per_segment,
-            min_words_per_segment=min_words_per_segment
-        )
-
-        txt_content = []
-        for segment in word_segments:
-            start_time = self.format_timestamp(segment['start'])
-            end_time = self.format_timestamp(segment['end'])
-            text = segment['text'].strip()
-
-            txt_content.append(f"[{start_time} --> {end_time}]")
-            txt_content.append(text)
-            txt_content.append("")
-
-        return "\n".join(txt_content)
 
     def generate_subtitles(self):
-        """Start subtitle generation in a separate thread"""
-        if not self.audio_file_path.get():
-            messagebox.showwarning("No File", "Please select an audio file first!")
+        if self.is_processing:
+            return
+        request = self._build_request()
+        if request is None:
             return
 
-        if not self.output_srt.get() and not self.output_txt.get():
-            messagebox.showwarning("No Output", "Please select at least one output format!")
-            return
-
-        # Start processing in background thread
         self.is_processing = True
-        self.generate_btn.config(state=tk.DISABLED)
+        self._set_controls_processing(True)
         self.progress_bar.start(10)
+        self.worker_thread = threading.Thread(
+            target=self.process_audio,
+            args=(request,),
+            daemon=True,
+        )
+        self.worker_thread.start()
 
-        thread = threading.Thread(target=self.process_audio, daemon=True)
-        thread.start()
-
-    def process_audio(self):
-        """Process audio file (runs in background thread)"""
-        temp_audio_file = None
+    def process_audio(self, request: GenerationRequest):
+        """Run model work in the background without reading Tk state."""
         try:
-            input_path = self.audio_file_path.get()
-            model_name = self.model_size.get()
-            language_code = self.get_language_code()
-            subtitle_limits = self.get_subtitle_style_limits()
-
-            # Check if input is MP4 video file
-            file_ext = os.path.splitext(input_path)[1].lower()
-            is_video = file_ext == '.mp4'
-
-            # If MP4, extract audio first
-            if is_video:
-                self.update_progress("Extracting audio from video file...")
-                temp_audio_file = extract_audio_from_video(input_path)
-                audio_path = temp_audio_file
-                self.update_progress("Audio extraction completed. Loading Whisper model...")
-            else:
-                audio_path = input_path
-                self.update_progress(f"Loading Whisper model: {model_name}...")
-
-            # Load model only when needed
-            if self.whisper_model is None or self.loaded_model_name != model_name:
-                self.update_progress(f"Loading Whisper model: {model_name}...")
-                self.whisper_model = whisper.load_model(model_name)
-                self.loaded_model_name = model_name
-
-            # Transcribe with word-level timestamps for better segment control
-            self.update_progress(f"Transcribing audio: {os.path.basename(input_path)}...")
-            transcribe_options = {
-                "fp16": False,
-                "word_timestamps": True
-            }
-            if language_code:
-                transcribe_options["language"] = language_code
-            result = self.whisper_model.transcribe(audio_path, **transcribe_options)
-
-            # Save outputs (use original input path for filename, not temp audio)
-            self.update_progress("Generating subtitle files...")
-            output_base = generate_output_filename(input_path)
-
-            saved_files = []
-
-            if self.output_srt.get():
-                srt_content = self.generate_srt_content(
-                    result['segments'],
-                    max_words_per_segment=subtitle_limits["max"],
-                    min_words_per_segment=subtitle_limits["min"]
-                )
-                srt_file = f"{output_base}.srt"
-                with open(srt_file, 'w', encoding='utf-8') as f:
-                    f.write(srt_content)
-                saved_files.append(srt_file)
-
-            if self.output_txt.get():
-                txt_content = self.generate_txt_content(
-                    result['segments'],
-                    max_words_per_segment=subtitle_limits["max"],
-                    min_words_per_segment=subtitle_limits["min"]
-                )
-                txt_file = f"{output_base}.txt"
-                with open(txt_file, 'w', encoding='utf-8') as f:
-                    f.write(txt_content)
-                saved_files.append(txt_file)
-
-            # Also save full transcription
-            full_text = result['text'].strip()
-            full_text_file = f"{output_base}_full.txt"
-            with open(full_text_file, 'w', encoding='utf-8') as f:
-                f.write(full_text)
-            saved_files.append(full_text_file)
-
-            # Success
-            self.update_progress("✓ Subtitle generation completed!")
-            self.root.after(100, lambda: self.show_success(saved_files))
-
-        except Exception as e:
-            error_msg = f"Error during transcription: {str(e)}"
-            self.update_progress(f"✗ {error_msg}")
-            self.root.after(100, lambda: messagebox.showerror("Error", error_msg))
-
-        finally:
-            # Clean up temporary audio file if it was created
-            if temp_audio_file and os.path.exists(temp_audio_file):
+            if self.whisper_model is None or self.loaded_model_name != request.model_name:
                 try:
-                    os.remove(temp_audio_file)
-                except:
-                    pass  # Ignore cleanup errors
+                    cache_info = get_model_cache_info(request.model_name)
+                except (OSError, ValueError):
+                    cache_info = None
+                load_source = (
+                    "from the local cache"
+                    if cache_info is not None and cache_info.is_available
+                    else "and downloading it if required"
+                )
+                self.update_progress(
+                    f"Loading Whisper model {request.model_name} {load_source}..."
+                )
+                if self.whisper_model is not None:
+                    self.whisper_model = None
+                    self.loaded_model_name = None
+                    gc.collect()
+                loaded_model = load_whisper_model(request.model_name)
+                self.whisper_model = loaded_model
+                self.loaded_model_name = request.model_name
+                self.ui_events.put(("model_loaded", request.model_name))
 
-            self.is_processing = False
-            self.root.after(100, self.reset_ui)
+            self.update_progress(f"Transcribing: {os.path.basename(request.input_path)}...")
+            result = transcribe_file(
+                self.whisper_model,
+                request.input_path,
+                request.language_code,
+                ffmpeg_path=request.ffmpeg_path,
+                initial_prompt=request.initial_prompt,
+                carry_initial_prompt=request.carry_initial_prompt,
+            )
+
+            self.update_progress("Generating subtitle files...")
+            saved_files = save_subtitles(
+                result,
+                request.output_base,
+                request.output_format,
+                request.subtitle_style,
+                overwrite=request.overwrite,
+                corrections=request.corrections,
+                strip_srt_punctuation=request.strip_srt_punctuation,
+            )
+            quality_report = analyze_caption_quality(
+                result["segments"],
+                request.subtitle_style,
+                request.corrections,
+                strip_punctuation=request.strip_srt_punctuation,
+            )
+            self.update_progress("✓ Subtitle generation completed!")
+            self.ui_events.put(("success", (tuple(saved_files), quality_report)))
+        except Exception as error:
+            error_message = f"Error during transcription: {error}"
+            self.update_progress(f"✗ {error_message}")
+            self.ui_events.put(("error", error_message))
+        finally:
+            self.ui_events.put(("complete", None))
+
+    def _set_controls_processing(self, processing):
+        button_state = tk.DISABLED if processing else tk.NORMAL
+        combo_state = "disabled" if processing else "readonly"
+        self.browse_btn.config(state=button_state)
+        self.model_combo.config(state=combo_state)
+        self.language_combo.config(state=combo_state)
+        self.style_combo.config(state=combo_state)
+        self.srt_checkbutton.config(state=button_state)
+        self.txt_checkbutton.config(state=button_state)
+        self.punctuation_checkbutton.config(state=button_state)
+        self.terminology_button.config(state=button_state)
+        self.generate_btn.config(
+            state=tk.DISABLED if processing or not self.audio_file_path.get() else tk.NORMAL
+        )
 
     def update_progress(self, message):
-        """Update progress label (thread-safe)"""
-        self.root.after(0, lambda: self.progress_label.config(text=message))
+        self.ui_events.put(("progress", message))
 
-    def show_success(self, saved_files):
-        """Show success message"""
-        file_list = "\n".join([f"✓ {os.path.basename(f)}" for f in saved_files])
+    def _drain_ui_events(self):
+        """Apply queued worker events from the Tk main thread."""
+        try:
+            while True:
+                event_type, payload = self.ui_events.get_nowait()
+                if event_type == "progress":
+                    self.progress_label.config(text=payload)
+                elif event_type == "success":
+                    self.show_success(payload)
+                elif event_type == "error":
+                    messagebox.showerror("Error", payload)
+                elif event_type == "device":
+                    self.compute_backend = payload
+                    self._refresh_model_status()
+                elif event_type == "device_error":
+                    self._refresh_model_status()
+                    self.model_status.set(
+                        f"{self.model_status.get()} • compute device unavailable"
+                    )
+                elif event_type == "model_loaded":
+                    self._refresh_model_status()
+                elif event_type == "complete":
+                    self.reset_ui()
+        except queue.Empty:
+            pass
+
+        self.root.after(50, self._drain_ui_events)
+
+    def show_success(self, payload):
+        saved_files, quality_report = payload
+        file_list = "\n".join(f"✓ {path.name}" for path in saved_files)
+        if quality_report.issue_count:
+            issue_parts = []
+            if quality_report.overlong_line_count:
+                issue_parts.append(
+                    f"{quality_report.overlong_line_count} overlong line(s)"
+                )
+            if quality_report.timing_issue_count:
+                issue_parts.append(
+                    f"{quality_report.timing_issue_count} timing issue(s)"
+                )
+            if quality_report.long_duration_count:
+                issue_parts.append(
+                    f"{quality_report.long_duration_count} cue(s) over 7 seconds"
+                )
+            quality_message = "Review suggested: " + ", ".join(issue_parts)
+        else:
+            quality_message = (
+                f"Quality check: {quality_report.cue_count} cue(s); "
+                "no line-length or timing issues found."
+            )
         messagebox.showinfo(
             "Success!",
-            f"Subtitles generated successfully!\n\nSaved files:\n{file_list}"
+            "Subtitles generated successfully!\n\n"
+            f"{quality_message}\n\nSaved files:\n{file_list}",
         )
 
     def reset_ui(self):
-        """Reset UI after processing"""
+        self.is_processing = False
         self.progress_bar.stop()
-        self.generate_btn.config(state=tk.NORMAL)
-        self.progress_label.config(text="Ready to process another audio file")
+        self._set_controls_processing(False)
+        self.progress_label.config(text="Ready to process another audio or video file")
+
+    def on_close(self):
+        if self.is_processing:
+            should_close = messagebox.askyesno(
+                "Processing in Progress",
+                "Closing now will interrupt the current transcription. Close anyway?",
+            )
+            if not should_close:
+                return
+        self.root.destroy()
+
+
+def ensure_desktop_standard_streams():
+    """Keep progress writers usable when Windows starts without a console."""
+    missing = [name for name in ("stdout", "stderr") if getattr(sys, name) is None]
+    if not missing:
+        return
+    # Keep the shared sink alive for background jobs throughout the app session.
+    sink = open(os.devnull, "w", encoding="utf-8")
+    for name in missing:
+        setattr(sys, name, sink)
 
 
 def main():
-    """Main function to run the application"""
-    # Try to use TkinterDnD for drag-and-drop support
+    ensure_desktop_standard_streams()
     try:
         from tkinterdnd2 import TkinterDnD
+
         root = TkinterDnD.Tk()
     except ImportError:
-        # Fall back to standard Tkinter
         root = tk.Tk()
-        print("Note: Install 'tkinterdnd2' for drag-and-drop support")
-        print("Run: pip install tkinterdnd2")
-
-    app = SubtitleGeneratorApp(root)
+    SubtitleGeneratorApp(root)
     root.mainloop()
 
 

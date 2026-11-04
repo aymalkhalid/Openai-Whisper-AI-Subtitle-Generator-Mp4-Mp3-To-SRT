@@ -27,7 +27,7 @@ echo.
 echo Next steps:
 echo   1. Install packages: pip install -r requirements.txt
 echo   2. Run the app:      python app.py
-echo   3. Build EXE:        pyinstaller app.py
+echo   3. Build EXE:        powershell -File build_exe.ps1
 echo.
 echo To deactivate, type: deactivate
 echo.

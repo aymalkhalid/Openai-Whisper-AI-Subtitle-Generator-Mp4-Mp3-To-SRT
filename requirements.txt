@@ -1,18 +1,12 @@
-# AI Subtitle Generator Requirements
+# AI Subtitle Generator release requirements
+# Python 3.11+ is required by the pinned NumPy release.
+# Install into the project virtual environment described in README.md.
 
-# OpenAI Whisper for speech recognition
-openai-whisper
-
-# Drag-and-drop support for GUI (optional but recommended)
-tkinterdnd2
-
-# Audio processing (installed as dependency of whisper)
-# ffmpeg-python is needed for audio file handling
-
-# Additional dependencies (usually auto-installed with whisper):
-# - torch (PyTorch)
-# - torchaudio
-# - numpy
-# - tiktoken
-# - more-itertools
-# - tkinter (built-in with Python)
+openai-whisper==20250625
+torch==2.11.0
+numpy==2.4.4
+tiktoken==0.12.0
+more-itertools==11.0.2
+numba==0.65.1
+tqdm==4.67.3
+tkinterdnd2==0.4.3

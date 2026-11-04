@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Build tooling is separate from the runtime dependency set.
+pyinstaller==6.20.0

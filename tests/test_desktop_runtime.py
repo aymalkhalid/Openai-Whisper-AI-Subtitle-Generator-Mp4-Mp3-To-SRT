@@ -1,0 +1,84 @@
+import io
+import queue
+import sys
+import types
+import unittest
+from unittest import mock
+
+import app
+
+
+class DesktopRuntimeTests(unittest.TestCase):
+    def test_existing_console_streams_are_preserved(self):
+        with mock.patch("builtins.open") as open_sink:
+            before = sys.stdout, sys.stderr
+            app.ensure_desktop_standard_streams()
+            self.assertEqual((sys.stdout, sys.stderr), before)
+            open_sink.assert_not_called()
+
+    def test_missing_streams_share_a_sink_that_is_not_reopened(self):
+        sink = io.StringIO()
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            with mock.patch("builtins.open", return_value=sink) as open_sink:
+                app.ensure_desktop_standard_streams()
+                self.assertIs(sys.stdout, sink)
+                self.assertIs(sys.stderr, sink)
+                sys.stderr.write("progress")
+                app.ensure_desktop_standard_streams()
+                open_sink.assert_called_once()
+        self.assertEqual(sink.getvalue(), "progress")
+
+    def test_only_missing_stream_is_replaced(self):
+        for missing_name, real_name in (("stdout", "stderr"), ("stderr", "stdout")):
+            with self.subTest(stream=missing_name):
+                real_stream, sink = io.StringIO(), io.StringIO()
+                with mock.patch.object(sys, missing_name, None), mock.patch.object(sys, real_name, real_stream):
+                    with mock.patch("builtins.open", return_value=sink):
+                        app.ensure_desktop_standard_streams()
+                        self.assertIs(getattr(sys, missing_name), sink)
+                        self.assertIs(getattr(sys, real_name), real_stream)
+
+    def test_sink_open_failure_does_not_partially_replace_streams(self):
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            with mock.patch("builtins.open", side_effect=OSError("cannot open sink")):
+                with self.assertRaises(OSError):
+                    app.ensure_desktop_standard_streams()
+                self.assertIsNone(sys.stdout)
+                self.assertIsNone(sys.stderr)
+
+    def test_gui_startup_initializes_streams_before_creating_the_window(self):
+        sink = io.StringIO()
+        def create_window():
+            self.assertIs(sys.stderr, sink)
+            raise RuntimeError("simulated startup failure")
+        drag_drop = types.SimpleNamespace(TkinterDnD=types.SimpleNamespace(Tk=create_window))
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            with mock.patch("builtins.open", return_value=sink), mock.patch.dict(sys.modules, {"tkinterdnd2": drag_drop}):
+                with self.assertRaisesRegex(RuntimeError, "startup failure"):
+                    app.main()
+                self.assertIs(sys.stderr, sink)
+                self.assertFalse(sink.closed)
+
+    def test_worker_failure_keeps_windowed_streams_and_reports_completion(self):
+        desktop = app.SubtitleGeneratorApp.__new__(app.SubtitleGeneratorApp)
+        desktop.ui_events = queue.Queue()
+        desktop.whisper_model = object()
+        desktop.loaded_model_name = "base"
+        request = app.GenerationRequest("sample.wav", "base", "en", "karaoke", "srt",
+                                        "sample_subtitle", False, "ffmpeg.exe")
+        sink = io.StringIO()
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            with mock.patch("builtins.open", return_value=sink), mock.patch.object(app, "transcribe_file", side_effect=RuntimeError("decode failed")):
+                app.ensure_desktop_standard_streams()
+                desktop.process_audio(request)
+                self.assertIs(sys.stderr, sink)
+                self.assertFalse(sink.closed)
+        events = []
+        while not desktop.ui_events.empty():
+            events.append(desktop.ui_events.get_nowait())
+        self.assertIn(("error", "Error during transcription: decode failed"), events)
+        self.assertEqual(events[-1], ("complete", None))
+
+
+if __name__ == "__main__":
+    unittest.main()
