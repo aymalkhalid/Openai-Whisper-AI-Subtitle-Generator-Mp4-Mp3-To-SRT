@@ -12,7 +12,7 @@ Example:
 Aymal Khalid Khan, GoHighLevel, Twilio, OpenAI Whisper
 ```
 
-The app normalizes whitespace and limits hints to 1,000 characters. **Apply vocabulary hints to every decoding window** maps to Whisper's `carry_initial_prompt`; leave it disabled unless a long recording repeatedly uses the same terminology.
+The app normalizes whitespace and limits hints to 1,000 characters. Whisper itself reads only about 220 tokens (word pieces), which a list of brand names can reach at roughly 550 characters. The dialog counts tokens as you type and warns before saving hints that are too long; the CLI prints the same warning. **Apply vocabulary hints to every decoding window** maps to Whisper's `carry_initial_prompt`; leave it disabled unless a long recording repeatedly uses the same terminology.
 
 CLI usage:
 
@@ -41,7 +41,11 @@ Rules are:
 - Longest-match-first
 - Non-cascading, so replacement text is not processed again
 - Applied before short-caption regrouping when word timestamps are available
-- Matched literally, retaining punctuation outside the source phrase
+- Tolerant of hyphens between words, so `open ai` also matches `open-AI`
+- Tolerant of commas and inner full stops in spelled-out names, meaning phrases
+  with at least two single-character words: `n is n` also matches `N, is N`, and
+  `n 8 n` also matches `N.8.N`. Other phrases do not match across a comma
+- Otherwise matched literally, retaining punctuation outside the source phrase
 - Able to span adjacent timed segments, with pauses over one second and untimed
   fallback segments acting as barriers
 
@@ -62,4 +66,12 @@ CLI usage:
 
 Open **Terminology → Configure…**, enter hints and rules, then select **Save**. The summary on the main screen shows whether terminology is active.
 
-The values are retained in memory only for the current application session. This avoids silently writing potentially sensitive client or project terminology to disk.
+**Save** also stores the hints, the every-window setting, and the rules (including comments) for the next time the app opens:
+
+```text
+%APPDATA%\AI Subtitle Generator\terminology.json
+```
+
+This is a plain-text file in your Windows profile, outside the project folder. It stays on the machine, but anyone with access to your account can read it. To remove saved terminology, clear both boxes and select **Save**, or delete the file. If the file cannot be read, the app says so at startup and leaves it unchanged until you save again.
+
+The CLI does not read this file; pass `--prompt-file` and `--corrections` instead.

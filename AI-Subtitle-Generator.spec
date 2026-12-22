@@ -5,6 +5,7 @@ from PyInstaller.utils.hooks import collect_all
 datas = [
     ('README.md', '.'),
     ('LICENSE', '.'),
+    ('assets/app.ico', 'assets'),
     ('vendor/ffmpeg/LICENSE', 'vendor/ffmpeg'),
     ('vendor/ffmpeg/README.md', 'vendor/ffmpeg'),
 ]
@@ -59,5 +60,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='NONE',
+    icon='assets/app.ico',
 )

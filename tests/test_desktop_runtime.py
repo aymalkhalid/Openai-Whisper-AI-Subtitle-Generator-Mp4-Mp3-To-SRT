@@ -1,8 +1,10 @@
 import io
 import queue
 import sys
+import tkinter as tk
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import app
@@ -58,6 +60,17 @@ class DesktopRuntimeTests(unittest.TestCase):
                     app.main()
                 self.assertIs(sys.stderr, sink)
                 self.assertFalse(sink.closed)
+
+    def test_icon_is_found_in_source_and_unpacked_executable(self):
+        self.assertTrue(app.app_icon_path().is_file())
+        with mock.patch.object(sys, "_MEIPASS", "bundle", create=True):
+            self.assertEqual(app.app_icon_path(), Path("bundle", "assets", "app.ico"))
+
+    def test_icon_failure_does_not_stop_startup(self):
+        root = mock.Mock()
+        root.iconbitmap.side_effect = tk.TclError("unsupported icon")
+        app.apply_window_icon(root)
+        root.iconbitmap.assert_called_once_with(default=str(app.app_icon_path()))
 
     def test_worker_failure_keeps_windowed_streams_and_reports_completion(self):
         desktop = app.SubtitleGeneratorApp.__new__(app.SubtitleGeneratorApp)

@@ -5,11 +5,13 @@ import sys
 
 from subtitle_core import (
     LANGUAGE_CODES,
+    MAX_HINT_TOKENS,
     MODEL_DOWNLOAD_NOTICE,
     MODEL_NAMES,
     SUBTITLE_STYLES,
     clean_srt_subtitle_text,
     configure_ffmpeg_environment,
+    count_hint_tokens,
     create_word_segments,
     find_existing_outputs,
     find_ffmpeg_executable,
@@ -122,6 +124,14 @@ def resolve_terminology(args):
 
     if args.carry_prompt and not initial_prompt:
         raise ValueError("--carry-prompt requires --prompt or --prompt-file")
+
+    hint_tokens = count_hint_tokens(initial_prompt)
+    if hint_tokens is not None and hint_tokens > MAX_HINT_TOKENS:
+        print(
+            f"WARNING: Vocabulary hints use {hint_tokens} tokens, but Whisper can use only "
+            f"{MAX_HINT_TOKENS}. Shorten them, or some or all will be ignored.",
+            file=sys.stderr,
+        )
 
     corrections = (
         load_correction_rules(args.corrections_file)

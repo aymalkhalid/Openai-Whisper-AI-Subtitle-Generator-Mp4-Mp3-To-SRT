@@ -5,6 +5,7 @@
 - Transcription runs locally after the selected Whisper model is available.
 - No OpenAI API key is used.
 - First use of a model may download model data from Whisper's configured model host.
+- Saved vocabulary hints and correction rules are stored as plain text in `%APPDATA%\AI Subtitle Generator\terminology.json` on the local machine.
 - Media paths and transcript outputs remain on the local machine unless the user shares them separately.
 
 ## Repository checks before publishing

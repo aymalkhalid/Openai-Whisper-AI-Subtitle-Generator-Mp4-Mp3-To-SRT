@@ -90,5 +90,43 @@ class CaptionRegressionTests(unittest.TestCase):
         self.assertEqual(report.long_duration_count, 1)
 
 
+class JoinedTermTests(unittest.TestCase):
+    @staticmethod
+    def result(tokens):
+        words = [{"word": text, "start": index * 0.2, "end": (index + 1) * 0.2}
+                 for index, text in enumerate(tokens)]
+        return {"text": "".join(tokens), "segments": [
+            {"start": 0.0, "end": len(tokens) * 0.2, "text": "".join(tokens), "words": words}]}
+
+    def test_joined_terms_stay_whole_in_every_style(self):
+        cases = {
+            "state-of-the-art": [" state", "-of", "-the", "-art"],
+            "and/or": [" and", "/or"],
+            "my_file": [" my", "_file"],
+            "C#": [" C", "#"],
+            "50%": [" 50", "%"],
+            "v3.5": [" v3", ".5"],
+            "10,000": [" 10", ",000"],
+            "n8n.io": [" n8n", ".io"],
+        }
+        for term, tokens in cases.items():
+            for style in core.SUBTITLE_STYLES:
+                with self.subTest(term=term, style=style):
+                    segments = self.result([" a", *tokens, " model"])["segments"]
+                    srt = core.generate_srt_subtitles(segments, style)
+                    self.assertTrue(any(term in line.split() for line in srt.splitlines()), srt)
+
+    def test_joined_term_keeps_its_full_timing_and_input(self):
+        segments = self.result([" state", "-of", "-the", "-art"])["segments"]
+        captions = core.create_word_segments(segments)
+        self.assertEqual([item["text"] for item in captions], ["state-of-the-art"])
+        self.assertEqual((captions[0]["start"], captions[0]["end"]), (0.0, 0.8))
+        self.assertEqual(len(segments[0]["words"]), 4)
+
+    def test_separate_dashes_and_negative_numbers_keep_their_spaces(self):
+        text = core.join_word_texts([{"word": word} for word in (" is", " -", " about", " -5", " #1")])
+        self.assertEqual(text, "is - about -5 #1")
+
+
 if __name__ == "__main__":
     unittest.main()

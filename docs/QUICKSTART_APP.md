@@ -20,4 +20,4 @@ For `audio.mp3`, outputs use `audio_subtitle.srt`, `audio_subtitle.txt`, and `au
 
 If drag-and-drop is unavailable, use **Browse Files**. The app remains responsive while transcription runs, but closing it during processing can interrupt the job.
 
-Terminology values are retained only for the current app session. See [`TERMINOLOGY.md`](TERMINOLOGY.md).
+Saved terminology is loaded again the next time the app opens. See [`TERMINOLOGY.md`](TERMINOLOGY.md).

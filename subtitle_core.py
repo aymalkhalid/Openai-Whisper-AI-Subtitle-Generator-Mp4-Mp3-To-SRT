@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import importlib.util
+import json
 import math
 import os
 import re
@@ -10,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -92,6 +96,13 @@ MODEL_DOWNLOAD_NOTICE = (
     "After that, transcription runs locally from the cached model."
 )
 MAX_INITIAL_PROMPT_CHARS = 1_000
+# Whisper reads at most 223 prompt tokens. At 223 or more, repeating the hints in
+# every window leaves no room for context and pushes the hints out instead.
+MAX_HINT_TOKENS = 222
+WHISPER_TOKEN_PATTERN = (
+    r"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"
+)
+TERMINOLOGY_FILENAME = "terminology.json"
 MAX_CORRECTION_RULES = 200
 CORRECTION_RULE_SEPARATOR = "=>"
 MAX_CAPTION_DURATION_SECONDS = 7.0
@@ -124,6 +135,15 @@ class ComputeBackend:
     device: str
     label: str
     accelerated: bool
+
+
+@dataclass(frozen=True)
+class Terminology:
+    """Vocabulary settings remembered by the desktop app between runs."""
+
+    initial_prompt: str | None = None
+    carry_initial_prompt: bool = False
+    rules_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -274,6 +294,16 @@ def _is_unspaced_character(character: str) -> bool:
     )
 
 
+def _continues_previous_word(text: str) -> bool:
+    """Recognize the later parts of terms such as state-of-the-art, v3.5, and C#.
+
+    Whisper times these parts as separate words and omits their leading space.
+    """
+    if text[0] in "%#":
+        return len(text) == 1 or not text[1].isalnum()
+    return len(text) > 1 and text[0] in "-\u2010\u2011/_@&+=.,:" and text[1].isalnum()
+
+
 def word_text_separator(previous_text: str, following_text: str) -> str:
     """Retain Whisper spacing, with a fallback for bare English word items."""
     if not previous_text or not following_text:
@@ -282,6 +312,8 @@ def word_text_separator(previous_text: str, following_text: str) -> str:
     if previous.isspace() or following.isspace():
         return ""
     if _is_unspaced_character(previous) or _is_unspaced_character(following):
+        return ""
+    if _continues_previous_word(following_text):
         return ""
     if following in ".,!?;:)]}、。！？：；…'’" or previous in "([{‘“'’":
         return ""
@@ -311,6 +343,42 @@ def normalize_initial_prompt(prompt: str | None) -> str | None:
             f"Vocabulary hints cannot exceed {MAX_INITIAL_PROMPT_CHARS} characters"
         )
     return normalized
+
+
+@lru_cache(maxsize=1)
+def _load_hint_encoding():
+    """Load Whisper's tokenizer data without importing Whisper and PyTorch."""
+    try:
+        import tiktoken
+
+        spec = importlib.util.find_spec("whisper")
+        if spec is None or not spec.origin:
+            return None
+        vocabulary_path = Path(spec.origin).parent / "assets" / "multilingual.tiktoken"
+        ranks = {}
+        for line in vocabulary_path.read_text(encoding="ascii").splitlines():
+            if line:
+                token, rank = line.split()
+                ranks[base64.b64decode(token)] = int(rank)
+        return tiktoken.Encoding(
+            name="whisper-hints",
+            pat_str=WHISPER_TOKEN_PATTERN,
+            mergeable_ranks=ranks,
+            special_tokens={},
+        )
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+def count_hint_tokens(prompt: str | None) -> int | None:
+    """Count hint tokens as Whisper does, or return None without its tokenizer."""
+    normalized = " ".join((prompt or "").split())
+    if not normalized:
+        return 0
+    encoding = _load_hint_encoding()
+    if encoding is None:
+        return None
+    return len(encoding.encode(f" {normalized}", disallowed_special=()))
 
 
 def load_initial_prompt_file(prompt_file: str | os.PathLike[str]) -> str | None:
@@ -366,18 +434,82 @@ def load_correction_rules(rules_file: str | os.PathLike[str]) -> tuple[tuple[str
     return parse_correction_rules(rules_path.read_text(encoding="utf-8-sig"))
 
 
+def get_terminology_path() -> Path:
+    """Return the per-user file that stores the desktop app's terminology."""
+    if os.name == "nt":
+        base_directory = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
+    else:
+        base_directory = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base_directory) / "AI Subtitle Generator" / TERMINOLOGY_FILENAME
+
+
+def load_terminology(terminology_path=None) -> Terminology:
+    """Load saved terminology, or empty settings when nothing has been saved."""
+    path = Path(terminology_path) if terminology_path else get_terminology_path()
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return Terminology()
+
+    data = json.loads(content)
+    if not isinstance(data, dict):
+        raise ValueError("Saved terminology must be a JSON object")
+    hints = data.get("vocabulary_hints", "")
+    carry_hints = data.get("apply_hints_to_every_window", False)
+    rules = data.get("correction_rules", [])
+    if (
+        not isinstance(hints, str)
+        or not isinstance(carry_hints, bool)
+        or not isinstance(rules, list)
+        or not all(isinstance(rule, str) for rule in rules)
+    ):
+        raise ValueError("Saved terminology contains values of the wrong type")
+
+    initial_prompt = normalize_initial_prompt(hints)
+    rules_text = "\n".join(rules)
+    parse_correction_rules(rules_text)
+    return Terminology(initial_prompt, carry_hints and bool(initial_prompt), rules_text)
+
+
+def save_terminology(terminology: Terminology, terminology_path=None) -> Path:
+    """Save terminology for later runs, retaining comments in the rules."""
+    path = Path(terminology_path) if terminology_path else get_terminology_path()
+    data = {
+        "vocabulary_hints": terminology.initial_prompt or "",
+        "apply_hints_to_every_window": terminology.carry_initial_prompt,
+        "correction_rules": terminology.rules_text.splitlines(),
+    }
+    _write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", overwrite=True)
+    return path
+
+
+def _correction_source_pattern(source: str) -> str:
+    """Match a phrase despite the ways Whisper varies the gaps between words.
+
+    Any gap may be a hyphen. Commas and full stops are accepted only in
+    spelled-out names such as ``n is n``, because ``open, AI`` is usually two
+    separate phrases.
+    """
+    parts = source.split()
+    is_spelled_out = sum(len(part) == 1 and part.isalnum() for part in parts) >= 2
+    gap = r"(?:\s+|\s*[-\u2010\u2011](?=\w))"
+    if is_spelled_out:
+        gap = r"(?:\s+|\s*[-\u2010\u2011,]\s*|\.(?=\w))"
+    return gap.join(re.escape(part) for part in parts)
+
+
 def _compile_correction_pattern(corrections):
     ordered_rules = sorted(enumerate(corrections), key=lambda item: (-len(item[1][0]), item[0]))
     alternatives, replacements = [], {}
     for index, (_, (source, replacement)) in enumerate(ordered_rules):
         name = f"correction_{index}"
-        alternatives.append(f"(?P<{name}>{re.escape(source)})")
+        alternatives.append(f"(?P<{name}>{_correction_source_pattern(source)})")
         replacements[name] = replacement
     return re.compile(rf"(?<!\w)(?:{'|'.join(alternatives)})(?!\w)", re.IGNORECASE), replacements
 
 
 def apply_corrections(text: str, corrections=()) -> str:
-    """Apply literal, longest-first phrase corrections once, without cascading."""
+    """Apply longest-first phrase corrections once, without cascading."""
     if not text or not corrections:
         return text
     pattern, replacements = _compile_correction_pattern(corrections)
@@ -539,6 +671,20 @@ def _split_words_at_speech_gaps(words):
     return runs
 
 
+def _merge_word_continuations(words):
+    """Keep each hyphenated or similarly joined term together as one timed word."""
+    merged = []
+    for word in words:
+        if merged and _continues_previous_word(word["word"]):
+            combined = dict(merged[-1])
+            combined["word"] += word["word"]
+            combined["end"] = word.get("end", combined.get("end"))
+            merged[-1] = combined
+        else:
+            merged.append(word)
+    return merged
+
+
 def create_word_segments(
     segments,
     max_words_per_segment: int = 2,
@@ -562,6 +708,7 @@ def create_word_segments(
             continue
 
         for word_run in _split_words_at_speech_gaps(words):
+            word_run = _merge_word_continuations(word_run)
             group_sizes = _balanced_group_sizes(len(word_run), max_words_per_segment)
             word_offset = 0
             for group_size in group_sizes:

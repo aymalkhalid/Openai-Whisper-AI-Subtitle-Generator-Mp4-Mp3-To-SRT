@@ -174,7 +174,7 @@ In the desktop app, select **Configure…** beside **Terminology**.
 - Correction rules rewrite matching phrases consistently in SRT, timestamped TXT, and full-transcript outputs.
 - Corrections use one rule per line: `heard phrase => preferred phrase`.
 - Matching is case-insensitive, phrase-aware, longest-first, and non-cascading.
-- Terminology remains in memory for the current app session; it is not automatically saved.
+- **Save** stores terminology in your Windows profile and loads it the next time the app opens.
 
 See [docs/TERMINOLOGY.md](docs/TERMINOLOGY.md) and the files under `examples/`.
 

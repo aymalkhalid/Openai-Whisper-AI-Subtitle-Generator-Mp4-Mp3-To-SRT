@@ -33,7 +33,7 @@ FFmpeg decodes every supported file-path input.
 - **Output Formats:** SRT and/or timestamped TXT. A full transcript is always saved.
 - **Terminology:** optional Whisper vocabulary hints and deterministic output corrections.
 
-Select **Terminology → Configure…** to enter names or specialist terms. Use `heard phrase => preferred phrase` for corrections. Values are held in memory for the current app session and are not silently persisted. See [`TERMINOLOGY.md`](TERMINOLOGY.md).
+Select **Terminology → Configure…** to enter names or specialist terms. Use `heard phrase => preferred phrase` for corrections. **Save** keeps the values on this PC for later sessions. See [`TERMINOLOGY.md`](TERMINOLOGY.md).
 
 ## Output behavior
 

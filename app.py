@@ -12,22 +12,28 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 from subtitle_core import (
     LANGUAGE_OPTIONS,
+    MAX_HINT_TOKENS,
     MAX_INITIAL_PROMPT_CHARS,
     MODEL_DOWNLOAD_NOTICE,
     MODEL_NAMES,
     STYLE_LABEL_TO_KEY,
     SUBTITLE_STYLES,
+    Terminology,
     analyze_caption_quality,
+    count_hint_tokens,
     detect_compute_backend,
     ffmpeg_missing_message,
     find_existing_outputs,
     find_ffmpeg_executable,
     generate_output_filename,
     get_model_cache_info,
+    get_terminology_path,
+    load_terminology,
     load_whisper_model,
     normalize_initial_prompt,
     parse_correction_rules,
     save_subtitles,
+    save_terminology,
     transcribe_file,
     validate_input_file,
 )
@@ -49,10 +55,25 @@ class GenerationRequest:
     strip_srt_punctuation: bool = True
 
 
+def app_icon_path():
+    """Locate the icon in the source tree or the unpacked executable."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / "assets" / "app.ico"
+
+
+def apply_window_icon(root):
+    """Use the app icon for every window; the default icon is a safe fallback."""
+    try:
+        root.iconbitmap(default=str(app_icon_path()))
+    except tk.TclError:
+        pass
+
+
 class SubtitleGeneratorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("AI Subtitle Generator")
+        apply_window_icon(self.root)
         self.root.geometry("700x780")
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -69,6 +90,7 @@ class SubtitleGeneratorApp:
         self.initial_prompt = None
         self.carry_initial_prompt = False
         self.correction_rules = ()
+        self.correction_rules_text = ""
 
         self.is_processing = False
         self.worker_thread = None
@@ -81,6 +103,7 @@ class SubtitleGeneratorApp:
         self.setup_ui()
         self.setup_drag_drop()
         self._refresh_model_status()
+        self._restore_terminology()
         self.root.after(50, self._drain_ui_events)
         threading.Thread(target=self._detect_compute_backend, daemon=True).start()
 
@@ -408,8 +431,39 @@ class SubtitleGeneratorApp:
                 details.append("very slow on CPU; use turbo")
         self.model_status.set(" • ".join(details))
 
+    def _set_terminology(self, terminology: Terminology):
+        """Make terminology active for later jobs and update the main screen."""
+        self.initial_prompt = terminology.initial_prompt
+        self.carry_initial_prompt = terminology.carry_initial_prompt
+        self.correction_rules = parse_correction_rules(terminology.rules_text)
+        self.correction_rules_text = terminology.rules_text
+
+        summary_parts = []
+        if self.initial_prompt:
+            summary_parts.append(f"{len(self.initial_prompt)}-character hint")
+        if self.correction_rules:
+            summary_parts.append(f"{len(self.correction_rules)} correction(s)")
+        self.terminology_summary.set(
+            ", ".join(summary_parts) if summary_parts else "No hints or corrections"
+        )
+
+    def _restore_terminology(self):
+        """Load terminology saved by an earlier run without blocking startup."""
+        try:
+            self._set_terminology(load_terminology())
+        except (OSError, ValueError) as error:
+            self.terminology_summary.set("Saved terminology could not be loaded")
+            message = (
+                f"{get_terminology_path()}\n\n{error}\n\n"
+                "The file has not been changed. Saving new terminology will replace it."
+            )
+            self.root.after(
+                100,
+                lambda: messagebox.showwarning("Saved Terminology Not Loaded", message),
+            )
+
     def open_terminology_dialog(self):
-        """Edit in-memory Whisper hints and deterministic correction rules."""
+        """Edit saved Whisper hints and deterministic correction rules."""
         if self.is_processing:
             return
 
@@ -448,17 +502,30 @@ class SubtitleGeneratorApp:
         prompt_count = tk.StringVar()
 
         def update_prompt_count(_event=None):
-            character_count = len(prompt_text.get("1.0", "end-1c"))
-            prompt_count.set(f"{character_count}/{MAX_INITIAL_PROMPT_CHARS} characters")
+            prompt = prompt_text.get("1.0", "end-1c")
+            token_count = count_hint_tokens(prompt)
+            count_text = f"{len(prompt)}/{MAX_INITIAL_PROMPT_CHARS} characters"
+            if token_count is not None:
+                count_text += f" • {token_count}/{MAX_HINT_TOKENS} tokens"
+            too_long = len(prompt) > MAX_INITIAL_PROMPT_CHARS or (
+                token_count is not None and token_count > MAX_HINT_TOKENS
+            )
+            if too_long:
+                count_text = f"Too long for Whisper: {count_text}"
+            prompt_count.set(count_text)
+            prompt_count_label.config(fg="#c0392b" if too_long else "#7f8c8d")
+            prompt_text.edit_modified(False)
 
-        prompt_text.bind("<KeyRelease>", update_prompt_count)
-        tk.Label(
+        prompt_count_label = tk.Label(
             content,
             textvariable=prompt_count,
             font=("Segoe UI", 8),
             fg="#7f8c8d",
-        ).pack(anchor=tk.E)
+        )
+        prompt_count_label.pack(anchor=tk.E)
         update_prompt_count()
+        # <<Modified>> also reports text pasted or cut with the mouse.
+        prompt_text.bind("<<Modified>>", update_prompt_count)
 
         carry_prompt = tk.BooleanVar(value=self.carry_initial_prompt)
         tk.Checkbutton(
@@ -477,7 +544,8 @@ class SubtitleGeneratorApp:
             content,
             text=(
                 "One rule per line: heard phrase => preferred phrase. "
-                "Matching is case-insensitive and phrase-aware. Lines starting with # are comments."
+                "Matching ignores capitals and allows hyphens between words. "
+                "Lines starting with # are comments."
             ),
             font=("Segoe UI", 9),
             fg="#555555",
@@ -487,11 +555,15 @@ class SubtitleGeneratorApp:
 
         corrections_text = tk.Text(content, height=10, wrap=tk.WORD, font=("Consolas", 9))
         corrections_text.pack(fill=tk.BOTH, expand=True)
-        if self.correction_rules:
-            corrections_text.insert(
-                "1.0",
-                "\n".join(f"{source} => {replacement}" for source, replacement in self.correction_rules),
-            )
+        if self.correction_rules_text:
+            corrections_text.insert("1.0", self.correction_rules_text)
+
+        tk.Label(
+            content,
+            text="Save keeps these on this PC for the next time you open the app.",
+            font=("Segoe UI", 9),
+            fg="#555555",
+        ).pack(anchor=tk.W, pady=(6, 0))
 
         button_frame = tk.Frame(content)
         button_frame.pack(fill=tk.X, pady=(12, 0))
@@ -513,12 +585,11 @@ class SubtitleGeneratorApp:
             corrections_text.delete("1.0", tk.END)
             corrections_text.insert("1.0", rules_content)
 
-        def save_terminology():
+        def save_and_close():
             try:
                 initial_prompt = normalize_initial_prompt(prompt_text.get("1.0", "end-1c"))
-                corrections = parse_correction_rules(
-                    corrections_text.get("1.0", "end-1c")
-                )
+                rules_text = corrections_text.get("1.0", "end-1c").strip()
+                parse_correction_rules(rules_text)
                 if carry_prompt.get() and not initial_prompt:
                     raise ValueError(
                         "Applying hints to every window requires non-empty vocabulary hints"
@@ -527,18 +598,29 @@ class SubtitleGeneratorApp:
                 messagebox.showerror("Invalid Terminology", str(error), parent=dialog)
                 return
 
-            self.initial_prompt = initial_prompt
-            self.carry_initial_prompt = carry_prompt.get()
-            self.correction_rules = corrections
+            hint_tokens = count_hint_tokens(initial_prompt)
+            if hint_tokens is not None and hint_tokens > MAX_HINT_TOKENS:
+                keep_hints = messagebox.askyesno(
+                    "Vocabulary Hints Too Long",
+                    f"These hints use {hint_tokens} tokens, but Whisper can use only "
+                    f"{MAX_HINT_TOKENS}. Some or all of them will be ignored.\n\nSave anyway?",
+                    default=messagebox.NO,
+                    parent=dialog,
+                )
+                if not keep_hints:
+                    return
 
-            summary_parts = []
-            if initial_prompt:
-                summary_parts.append(f"{len(initial_prompt)}-character hint")
-            if corrections:
-                summary_parts.append(f"{len(corrections)} correction(s)")
-            self.terminology_summary.set(
-                ", ".join(summary_parts) if summary_parts else "No hints or corrections"
-            )
+            terminology = Terminology(initial_prompt, carry_prompt.get(), rules_text)
+            self._set_terminology(terminology)
+            try:
+                save_terminology(terminology)
+            except OSError as error:
+                messagebox.showwarning(
+                    "Terminology Not Saved",
+                    "These settings will work until you close the app, but could not be "
+                    f"saved for next time:\n\n{error}",
+                    parent=dialog,
+                )
             dialog.destroy()
 
         tk.Button(
@@ -556,7 +638,7 @@ class SubtitleGeneratorApp:
         tk.Button(
             button_frame,
             text="Save",
-            command=save_terminology,
+            command=save_and_close,
             font=("Segoe UI", 9, "bold"),
             bg="#27ae60",
             fg="white",

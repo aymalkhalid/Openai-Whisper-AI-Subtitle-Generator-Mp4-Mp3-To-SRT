@@ -1,18 +1,25 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-22
 
 ### Added
 
 - Shared subtitle processing for the desktop and command-line interfaces.
 - Turbo model selection, checkpoint-cache status, and compute-backend reporting.
 - Vocabulary hints and phrase corrections for specialist terminology.
+- Desktop terminology is saved in the user profile and restored at startup.
+- Token count and warning for vocabulary hints longer than Whisper can use.
 - Cached-model benchmark commands with reference-based word error rate and exact
   technical-term counts.
 - Runtime checks for real FFmpeg decoding and windowed progress writers.
+- App icon for the window title bars, taskbar, and Windows executable.
 
 ### Fixed
 
+- Hyphenated and similarly joined terms such as `state-of-the-art` and `v3.5`
+  no longer gain spaces, lose their punctuation, or split across captions.
+- Phrase corrections match hyphenated variants, and spelled-out names such as
+  `n is n` also match with commas or inner full stops.
 - Windowed desktop startup supplies missing standard streams for Whisper's model
   download and transcription progress output.
 - The Windows launcher prefers the project environment and works from other folders.
