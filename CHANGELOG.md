@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1 - 2026-12-23
+
+### Added
+
+- Microsoft Store package build in `store/` and a privacy policy.
+
+### Fixed
+
+- The main window and terminology dialog fit small or scaled screens. The settings
+  scroll when needed, and the progress area and Generate Subtitles stay visible.
+- The Browse Files button is shown at its full height.
+
 ## 1.1.0 - 2026-12-22
 
 ### Added
@@ -31,8 +43,6 @@
 - Timing warnings count overlapping and overlong cues independently.
 - Existing subtitle files require explicit overwrite approval, and output names
   retain the input file's complete stem.
-- The main window and terminology dialog fit small or scaled screens. The settings
-  scroll when needed, and the progress area and Generate Subtitles stay visible.
 
 ### Documentation and distribution
 
