@@ -72,6 +72,31 @@ class DesktopRuntimeTests(unittest.TestCase):
         app.apply_window_icon(root)
         root.iconbitmap.assert_called_once_with(default=str(app.app_icon_path()))
 
+    def test_window_keeps_its_size_and_is_centered_when_there_is_room(self):
+        self.assertEqual(app.fit_window(700, 780, (0, 0, 1920, 1040), (16, 40)),
+                         (780, 602, 110))
+
+    def test_window_height_is_limited_to_the_work_area(self):
+        for work_height, expected in ((820, 780), (819, 779), (720, 680), (590, 550)):
+            with self.subTest(work_height=work_height):
+                height, _x, y = app.fit_window(700, 780, (0, 0, 1366, work_height), (16, 40))
+                self.assertEqual(height, expected)
+                self.assertEqual(y, 0)
+
+    def test_window_stays_inside_an_offset_work_area(self):
+        area = (-1366, 40, 0, 768)
+        for center in ((-1366, 40), (0, 768), (5000, -5000)):
+            with self.subTest(center=center):
+                height, x, y = app.fit_window(620, 560, area, (16, 40), center)
+                self.assertEqual(height, 560)
+                self.assertGreaterEqual(x, area[0])
+                self.assertGreaterEqual(y, area[1])
+                self.assertLessEqual(x + 620 + 16, area[2])
+                self.assertLessEqual(y + height + 40, area[3])
+
+    def test_window_wider_than_the_screen_keeps_its_left_edge_visible(self):
+        self.assertEqual(app.fit_window(700, 780, (0, 0, 640, 480), (16, 40)), (440, 0, 0))
+
     def test_worker_failure_keeps_windowed_streams_and_reports_completion(self):
         desktop = app.SubtitleGeneratorApp.__new__(app.SubtitleGeneratorApp)
         desktop.ui_events = queue.Queue()

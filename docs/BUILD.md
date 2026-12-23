@@ -45,3 +45,7 @@ The build stops when the bundled FFmpeg executable is absent because Whisper req
 7. Generate and publish a SHA-256 checksum for the executable.
 
 Model downloads and actual transcription are explicit manual tests; the unit suite does not perform them.
+
+## Microsoft Store package
+
+`store\build_msix.ps1` builds the MSIX package from the same spec. See [`store/README.md`](../store/README.md).

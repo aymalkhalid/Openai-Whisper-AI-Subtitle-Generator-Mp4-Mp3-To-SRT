@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
@@ -41,12 +42,16 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# The Microsoft Store package needs unpacked files; store/build_msix.ps1 sets this.
+one_folder = os.environ.get('AI_SUBTITLE_GENERATOR_ONEDIR') == '1'
+
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
+    [] if one_folder else a.binaries,
+    [] if one_folder else a.datas,
     [],
+    exclude_binaries=one_folder,
     name='AI-Subtitle-Generator',
     debug=False,
     bootloader_ignore_signals=False,
@@ -62,3 +67,12 @@ exe = EXE(
     entitlements_file=None,
     icon='assets/app.ico',
 )
+if one_folder:
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        name='AI-Subtitle-Generator',
+    )

@@ -31,6 +31,8 @@
 - Timing warnings count overlapping and overlong cues independently.
 - Existing subtitle files require explicit overwrite approval, and output names
   retain the input file's complete stem.
+- The main window and terminology dialog fit small or scaled screens. The settings
+  scroll when needed, and the progress area and Generate Subtitles stay visible.
 
 ### Documentation and distribution
 

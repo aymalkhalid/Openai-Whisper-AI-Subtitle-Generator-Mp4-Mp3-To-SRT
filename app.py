@@ -69,13 +69,48 @@ def apply_window_icon(root):
         pass
 
 
+def fit_window(width, height, work_area, frame_size, center=None):
+    """Return the client height and outer position that keep a window on screen."""
+    left, top, right, bottom = work_area
+    frame_width, frame_height = frame_size
+    height = max(1, min(height, bottom - top - frame_height))
+    outer_width, outer_height = width + frame_width, height + frame_height
+    center_x, center_y = center or ((left + right) // 2, (top + bottom) // 2)
+    x = max(left, min(center_x - outer_width // 2, right - outer_width))
+    y = max(top, min(center_y - outer_height // 2, bottom - outer_height))
+    return height, x, y
+
+
+def get_work_area(window):
+    """Return the monitor area without the taskbar, and the window frame size."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
+        user32.MonitorFromWindow.restype = wintypes.HANDLE
+        user32.GetMonitorInfoW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+        # MONITORINFO: size, monitor rectangle, work rectangle, flags.
+        info = (wintypes.LONG * 10)(40)
+        monitor = user32.MonitorFromWindow(window.winfo_id(), 2)  # nearest monitor
+        if user32.GetMonitorInfoW(monitor, info):
+            metric = user32.GetSystemMetrics
+            border = metric(92) + metric(33)  # padded border and sizing frame
+            return tuple(info[5:9]), (2 * border, 2 * border + metric(4))  # caption
+    # Without system details, leave room for a typical title bar and taskbar.
+    return (0, 0, window.winfo_screenwidth(), window.winfo_screenheight() - 48), (16, 40)
+
+
 class SubtitleGeneratorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("AI Subtitle Generator")
         apply_window_icon(self.root)
-        self.root.geometry("700x780")
-        self.root.resizable(False, False)
+        height, x, y = fit_window(700, 808, *get_work_area(self.root))
+        self.root.geometry(f"700x{height}+{x}+{y}")
+        self.root.minsize(700, min(400, height))
+        self.root.resizable(False, True)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.audio_file_path = tk.StringVar()
@@ -108,23 +143,34 @@ class SubtitleGeneratorApp:
         threading.Thread(target=self._detect_compute_backend, daemon=True).start()
 
     def setup_ui(self):
+        # Everything above the progress area scrolls when the window is short.
+        self.canvas = tk.Canvas(self.root, highlightthickness=0)
+        self.content = tk.Frame(self.canvas)
+        self.content_item = self.canvas.create_window(0, 0, window=self.content, anchor=tk.NW)
+        self.scrollbar = ttk.Scrollbar(
+            self.root, command=self.canvas.yview, takefocus=False
+        )
+        self.canvas.config(yscrollcommand=self.scrollbar.set)
+        self.canvas.bind("<Configure>", self._update_scrolling)
+        self.content.bind("<Configure>", self._update_scrolling)
+        self.root.bind("<MouseWheel>", self._on_mouse_wheel)
+        self.root.bind("<<TraverseIn>>", self._scroll_to_focus)
+
         title_font = tkfont.Font(family="Segoe UI", size=18, weight="bold")
         tk.Label(
-            self.root,
+            self.content,
             text="🎙️ AI Subtitle Generator",
             font=title_font,
             fg="#2c3e50",
         ).pack(pady=20)
 
         self.drop_frame = tk.Frame(
-            self.root,
+            self.content,
             bg="#ecf0f1",
             relief=tk.RIDGE,
             borderwidth=2,
-            height=170,
         )
         self.drop_frame.pack(padx=30, pady=10, fill=tk.X)
-        self.drop_frame.pack_propagate(False)
 
         ffmpeg_status = "FFmpeg ready" if self.ffmpeg_path else "FFmpeg is required"
         supported_formats = "MP3, WAV, M4A, FLAC, OGG, WMA, AAC, MP4"
@@ -156,7 +202,7 @@ class SubtitleGeneratorApp:
         )
         self.browse_btn.pack(pady=(0, 10))
 
-        file_frame = tk.Frame(self.root)
+        file_frame = tk.Frame(self.content)
         file_frame.pack(padx=30, pady=10, fill=tk.X)
         tk.Label(file_frame, text="Selected File:", font=("Segoe UI", 10, "bold")).pack(
             anchor=tk.W
@@ -172,7 +218,7 @@ class SubtitleGeneratorApp:
         self.file_label.pack(anchor=tk.W, pady=5)
 
         settings_frame = tk.LabelFrame(
-            self.root,
+            self.content,
             text="Settings",
             font=("Segoe UI", 10, "bold"),
             padx=15,
@@ -301,7 +347,6 @@ class SubtitleGeneratorApp:
         ).pack(side=tk.LEFT)
 
         self.progress_frame = tk.Frame(self.root)
-        self.progress_frame.pack(padx=30, pady=10, fill=tk.X)
         self.progress_label = tk.Label(
             self.progress_frame,
             text="Ready to process audio",
@@ -327,11 +372,49 @@ class SubtitleGeneratorApp:
             activeforeground="white",
             cursor="hand2",
             padx=30,
-            pady=15,
+            pady=5,
             relief=tk.FLAT,
             state=tk.DISABLED,
         )
-        self.generate_btn.pack(pady=20)
+        # Pack from the bottom so a short window shrinks only the scrolling part.
+        self.generate_btn.pack(side=tk.BOTTOM, pady=20)
+        self.progress_frame.pack(side=tk.BOTTOM, padx=30, pady=10, fill=tk.X)
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+
+        for combo in (self.model_combo, self.language_combo, self.style_combo):
+            combo.bind("<MouseWheel>", self._on_mouse_wheel)
+
+    def _update_scrolling(self, _event=None):
+        """Match the scroll area to the content and show the scrollbar if needed."""
+        width, height = self.canvas.winfo_width(), self.content.winfo_reqheight()
+        self.canvas.itemconfigure(self.content_item, width=width)
+        self.canvas.config(scrollregion=(0, 0, width, height))
+        if height > self.canvas.winfo_height():
+            # The scrollbar sits in the side margin, so the content keeps its width.
+            self.scrollbar.place(in_=self.canvas, relx=1, anchor=tk.NE, relheight=1)
+        else:
+            self.scrollbar.place_forget()
+
+    def _scroll_to(self, top):
+        height = self.content.winfo_reqheight()
+        if height > self.canvas.winfo_height():
+            self.canvas.yview_moveto(max(0, top) / height)
+
+    def _on_mouse_wheel(self, event):
+        self._scroll_to(self.canvas.canvasy(0) - event.delta / 2)
+        return "break"  # keeps the wheel from changing a dropdown's value
+
+    def _scroll_to_focus(self, event):
+        """Show a control that was reached with the Tab key."""
+        if not str(event.widget).startswith(f"{self.content}."):
+            return
+        top = event.widget.winfo_rooty() - self.content.winfo_rooty() - 10
+        bottom = top + event.widget.winfo_height() + 20
+        view_top, view_height = self.canvas.canvasy(0), self.canvas.winfo_height()
+        if top < view_top:
+            self._scroll_to(top)
+        elif bottom > view_top + view_height:
+            self._scroll_to(bottom - view_height)
 
     def setup_drag_drop(self):
         if hasattr(self.root, "drop_target_register"):
@@ -469,8 +552,13 @@ class SubtitleGeneratorApp:
 
         dialog = tk.Toplevel(self.root)
         dialog.title("Terminology and Vocabulary")
-        dialog.geometry("620x560")
-        dialog.minsize(560, 500)
+        center = (
+            self.root.winfo_rootx() + self.root.winfo_width() // 2,
+            self.root.winfo_rooty() + self.root.winfo_height() // 2,
+        )
+        height, x, y = fit_window(620, 560, *get_work_area(self.root), center)
+        dialog.geometry(f"620x{height}+{x}+{y}")
+        dialog.minsize(560, min(500, height))
         dialog.transient(self.root)
         dialog.grab_set()
 
@@ -558,15 +646,17 @@ class SubtitleGeneratorApp:
         if self.correction_rules_text:
             corrections_text.insert("1.0", self.correction_rules_text)
 
-        tk.Label(
+        # Packed before the text box so a short dialog shrinks the text box first.
+        save_note = tk.Label(
             content,
             text="Save keeps these on this PC for the next time you open the app.",
             font=("Segoe UI", 9),
             fg="#555555",
-        ).pack(anchor=tk.W, pady=(6, 0))
+        )
+        save_note.pack(side=tk.BOTTOM, anchor=tk.W, pady=(6, 0), before=corrections_text)
 
         button_frame = tk.Frame(content)
-        button_frame.pack(fill=tk.X, pady=(12, 0))
+        button_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=save_note)
 
         def load_rules_file():
             rules_path = filedialog.askopenfilename(
