@@ -2,6 +2,8 @@
 
 Windows-friendly desktop and command-line subtitle generation using OpenAI Whisper. Audio stays local during transcription; the selected Whisper model may be downloaded on first use and is then read from the local cache.
 
+**[Get it free from the Microsoft Store](https://apps.microsoft.com/detail/9NZC73RN4DSZ)**, where the app is called **Whisper AI Subtitle Generator**. It is the same app as in this repository, and you do not need Python or a separate FFmpeg installation.
+
 ## Features
 
 - Tkinter desktop app with browse and drag-and-drop support
@@ -90,9 +92,17 @@ WAV without loading or downloading a Whisper model. You can also double-click
 `venv` if neither exists, then installs the runtime requirements there. The manual
 commands above are sufficient even when PowerShell script execution is restricted.
 
-## Windows executable downloads
+## Install on Windows
 
-Prebuilt Windows downloads are listed on the [Releases page](https://github.com/aymalkhalid/Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT/releases).
+### Microsoft Store (recommended)
+
+Install [Whisper AI Subtitle Generator](https://apps.microsoft.com/detail/9NZC73RN4DSZ)
+from the Microsoft Store. This is the packaged version of the app in this
+repository, signed by Microsoft and with FFmpeg included.
+
+### Executable downloads
+
+Prebuilt Windows downloads are also listed on the [Releases page](https://github.com/aymalkhalid/Openai-Whisper-AI-Subtitle-Generator-Mp4-Mp3-To-SRT/releases).
 An executable contains the code from its tagged release; follow the source setup
 above for newer changes on `main`. Read that release's requirements: older
 executables may require system FFmpeg, while the current build configuration
